@@ -15,10 +15,10 @@ class CareerController extends AsyncNotifier<PlayerCareer?> {
     return await ref.read(gameClockProvider).getActiveCareer();
   }
 
-  Future<void> startNewGame() async {
+  Future<void> startNewGame({String agencyName = 'Yıldız Ajans'}) async {
     state = const AsyncValue.loading();
     final gameClock = ref.read(gameClockProvider);
-    await gameClock.startNewCareer();
+    await gameClock.startNewCareer(agencyName: agencyName);
     state = AsyncValue.data(await gameClock.getActiveCareer());
   }
 

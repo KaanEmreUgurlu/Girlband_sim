@@ -1,6 +1,7 @@
 // Öğrenci No: 202313171033
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
+import 'group_manager.dart';
 
 /// Konser ve tur sistemi.
 ///
@@ -15,9 +16,9 @@ class ConcertManager {
   final AppDatabase db;
   ConcertManager(this.db);
 
-  static const int popThreshold = 500000;
-  static const int followerThreshold = 500000;
-  static const int hitSongsRequired = 3;
+  static const int popThreshold = 200000;
+  static const int followerThreshold = 200000;
+  static const int hitSongsRequired = 2;
   static const int hitChartPosition = 10;
   static const int tourCooldown = 3; // ay
 
@@ -45,7 +46,7 @@ class ConcertManager {
       followers: group.socialFollowers,
       reason: unlocked
           ? 'Sahneye çıkmaya hazırsın!'
-          : 'Açılış için: 3 hit şarkı VEYA 500K popülarite VEYA 500K takipçi.',
+          : 'Açılış için: $hitSongsRequired hit şarkı VEYA 200K popülarite VEYA 200K takipçi.',
     );
   }
 
@@ -71,11 +72,14 @@ class ConcertManager {
         .round();
     income = (income * repMult).round().clamp(0, 150000);
 
-    // Etkiler
+    // Popülarite kazancı rakibe yaklaştıkça azalır
+    final factor = await GroupManager(db).currentPopGainFactor(careerId);
+    final popGain = (40000 * factor).round();
+
     await _addMoney(careerId, income);
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
       GroupsCompanion(
-        totalPopularity: Value(group.totalPopularity + 40000),
+        totalPopularity: Value(group.totalPopularity + popGain),
         socialFollowers: Value(group.socialFollowers + 5000),
         reputation: Value((group.reputation + 3).clamp(0, 100)),
         lastConcertMonth: Value(month),
@@ -84,12 +88,12 @@ class ConcertManager {
     await _adjustMembers(group.id, mood: 5, loyalty: 1, fatigue: 12);
 
     await _logEvent(careerId, group.id, month, 'concert', 'Konser Verildi! 🎤',
-        'Sahne ışıkları altında harika bir gece. Gelir: +$income₺, popülarite +40K');
+        'Sahne ışıkları altında harika bir gece. Gelir: +$income₺, popülarite +${_fmt(popGain)}');
 
     return ConcertResult(
         success: true,
         income: income,
-        message: 'Konser başarılı! +$income₺ • Popülarite +40K • Moral +5');
+        message: 'Konser başarılı! +$income₺ • Popülarite +${_fmt(popGain)} • Moral +5');
   }
 
   // ── Tur ───────────────────────────────────────────────────────────────────
@@ -117,10 +121,13 @@ class ConcertManager {
         .round();
     income = (income * repMult).round().clamp(0, 600000);
 
+    final factor = await GroupManager(db).currentPopGainFactor(careerId);
+    final popGain = (200000 * factor).round();
+
     await _addMoney(careerId, income);
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
       GroupsCompanion(
-        totalPopularity: Value(group.totalPopularity + 200000),
+        totalPopularity: Value(group.totalPopularity + popGain),
         socialFollowers: Value(group.socialFollowers + 25000),
         reputation: Value((group.reputation + 6).clamp(0, 100)),
         lastTourMonth: Value(month),
@@ -130,12 +137,12 @@ class ConcertManager {
     await _adjustMembers(group.id, mood: -2, loyalty: 4, fatigue: 28);
 
     await _logEvent(careerId, group.id, month, 'tour', 'Tur Tamamlandı! 🚌',
-        'Şehir şehir gezdiniz. Gelir: +$income₺, popülarite +200K, ama ekip yorgun.');
+        'Şehir şehir gezdiniz. Gelir: +$income₺, popülarite +${_fmt(popGain)}, ama ekip yorgun.');
 
     return ConcertResult(
         success: true,
         income: income,
-        message: 'Tur muhteşemdi! +$income₺ • Popülarite +200K • Yorgunluk arttı');
+        message: 'Tur muhteşemdi! +$income₺ • Popülarite +${_fmt(popGain)} • Yorgunluk arttı');
   }
 
   // ── Yardımcılar ─────────────────────────────────────────────────────────────
@@ -222,4 +229,10 @@ class ConcertResult {
   final String message;
   const ConcertResult(
       {required this.success, this.income = 0, required this.message});
+}
+
+String _fmt(int n) {
+  if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
+  if (n >= 1000) return '${(n / 1000).toStringAsFixed(0)}K';
+  return '$n';
 }

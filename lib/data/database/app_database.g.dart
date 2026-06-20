@@ -1090,6 +1090,21 @@ class $PlayerCareersTable extends PlayerCareers
   late final GeneratedColumn<int> careerNumber = GeneratedColumn<int>(
       'career_number', aliasedName, false,
       type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _agencyNameMeta =
+      const VerificationMeta('agencyName');
+  @override
+  late final GeneratedColumn<String> agencyName = GeneratedColumn<String>(
+      'agency_name', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('Yıldız Ajans'));
+  static const VerificationMeta _phaseMeta = const VerificationMeta('phase');
+  @override
+  late final GeneratedColumn<String> phase = GeneratedColumn<String>(
+      'phase', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('recruiting'));
   static const VerificationMeta _startedAtMeta =
       const VerificationMeta('startedAt');
   @override
@@ -1133,6 +1148,14 @@ class $PlayerCareersTable extends PlayerCareers
   late final GeneratedColumn<int> finalScore = GeneratedColumn<int>(
       'final_score', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _awardsWonMeta =
+      const VerificationMeta('awardsWon');
+  @override
+  late final GeneratedColumn<int> awardsWon = GeneratedColumn<int>(
+      'awards_won', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
   static const VerificationMeta _legacyBonusAppliedMeta =
       const VerificationMeta('legacyBonusApplied');
   @override
@@ -1143,12 +1166,15 @@ class $PlayerCareersTable extends PlayerCareers
   List<GeneratedColumn> get $columns => [
         id,
         careerNumber,
+        agencyName,
+        phase,
         startedAt,
         currentWeek,
         currentMonth,
         currentYear,
         status,
         finalScore,
+        awardsWon,
         legacyBonusApplied
       ];
   @override
@@ -1171,6 +1197,16 @@ class $PlayerCareersTable extends PlayerCareers
               data['career_number']!, _careerNumberMeta));
     } else if (isInserting) {
       context.missing(_careerNumberMeta);
+    }
+    if (data.containsKey('agency_name')) {
+      context.handle(
+          _agencyNameMeta,
+          agencyName.isAcceptableOrUnknown(
+              data['agency_name']!, _agencyNameMeta));
+    }
+    if (data.containsKey('phase')) {
+      context.handle(
+          _phaseMeta, phase.isAcceptableOrUnknown(data['phase']!, _phaseMeta));
     }
     if (data.containsKey('started_at')) {
       context.handle(_startedAtMeta,
@@ -1206,6 +1242,10 @@ class $PlayerCareersTable extends PlayerCareers
           finalScore.isAcceptableOrUnknown(
               data['final_score']!, _finalScoreMeta));
     }
+    if (data.containsKey('awards_won')) {
+      context.handle(_awardsWonMeta,
+          awardsWon.isAcceptableOrUnknown(data['awards_won']!, _awardsWonMeta));
+    }
     if (data.containsKey('legacy_bonus_applied')) {
       context.handle(
           _legacyBonusAppliedMeta,
@@ -1225,6 +1265,10 @@ class $PlayerCareersTable extends PlayerCareers
           .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
       careerNumber: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}career_number'])!,
+      agencyName: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}agency_name'])!,
+      phase: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}phase'])!,
       startedAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}started_at'])!,
       currentWeek: attachedDatabase.typeMapping
@@ -1237,6 +1281,8 @@ class $PlayerCareersTable extends PlayerCareers
           .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
       finalScore: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}final_score']),
+      awardsWon: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}awards_won'])!,
       legacyBonusApplied: attachedDatabase.typeMapping.read(
           DriftSqlType.string, data['${effectivePrefix}legacy_bonus_applied']),
     );
@@ -1251,28 +1297,36 @@ class $PlayerCareersTable extends PlayerCareers
 class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
   final int id;
   final int careerNumber;
+  final String agencyName;
+  final String phase;
   final DateTime startedAt;
   final int currentWeek;
   final int currentMonth;
   final int currentYear;
   final String status;
   final int? finalScore;
+  final int awardsWon;
   final String? legacyBonusApplied;
   const PlayerCareer(
       {required this.id,
       required this.careerNumber,
+      required this.agencyName,
+      required this.phase,
       required this.startedAt,
       required this.currentWeek,
       required this.currentMonth,
       required this.currentYear,
       required this.status,
       this.finalScore,
+      required this.awardsWon,
       this.legacyBonusApplied});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['career_number'] = Variable<int>(careerNumber);
+    map['agency_name'] = Variable<String>(agencyName);
+    map['phase'] = Variable<String>(phase);
     map['started_at'] = Variable<DateTime>(startedAt);
     map['current_week'] = Variable<int>(currentWeek);
     map['current_month'] = Variable<int>(currentMonth);
@@ -1281,6 +1335,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
     if (!nullToAbsent || finalScore != null) {
       map['final_score'] = Variable<int>(finalScore);
     }
+    map['awards_won'] = Variable<int>(awardsWon);
     if (!nullToAbsent || legacyBonusApplied != null) {
       map['legacy_bonus_applied'] = Variable<String>(legacyBonusApplied);
     }
@@ -1291,6 +1346,8 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
     return PlayerCareersCompanion(
       id: Value(id),
       careerNumber: Value(careerNumber),
+      agencyName: Value(agencyName),
+      phase: Value(phase),
       startedAt: Value(startedAt),
       currentWeek: Value(currentWeek),
       currentMonth: Value(currentMonth),
@@ -1299,6 +1356,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       finalScore: finalScore == null && nullToAbsent
           ? const Value.absent()
           : Value(finalScore),
+      awardsWon: Value(awardsWon),
       legacyBonusApplied: legacyBonusApplied == null && nullToAbsent
           ? const Value.absent()
           : Value(legacyBonusApplied),
@@ -1311,12 +1369,15 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
     return PlayerCareer(
       id: serializer.fromJson<int>(json['id']),
       careerNumber: serializer.fromJson<int>(json['careerNumber']),
+      agencyName: serializer.fromJson<String>(json['agencyName']),
+      phase: serializer.fromJson<String>(json['phase']),
       startedAt: serializer.fromJson<DateTime>(json['startedAt']),
       currentWeek: serializer.fromJson<int>(json['currentWeek']),
       currentMonth: serializer.fromJson<int>(json['currentMonth']),
       currentYear: serializer.fromJson<int>(json['currentYear']),
       status: serializer.fromJson<String>(json['status']),
       finalScore: serializer.fromJson<int?>(json['finalScore']),
+      awardsWon: serializer.fromJson<int>(json['awardsWon']),
       legacyBonusApplied:
           serializer.fromJson<String?>(json['legacyBonusApplied']),
     );
@@ -1327,12 +1388,15 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'careerNumber': serializer.toJson<int>(careerNumber),
+      'agencyName': serializer.toJson<String>(agencyName),
+      'phase': serializer.toJson<String>(phase),
       'startedAt': serializer.toJson<DateTime>(startedAt),
       'currentWeek': serializer.toJson<int>(currentWeek),
       'currentMonth': serializer.toJson<int>(currentMonth),
       'currentYear': serializer.toJson<int>(currentYear),
       'status': serializer.toJson<String>(status),
       'finalScore': serializer.toJson<int?>(finalScore),
+      'awardsWon': serializer.toJson<int>(awardsWon),
       'legacyBonusApplied': serializer.toJson<String?>(legacyBonusApplied),
     };
   }
@@ -1340,22 +1404,28 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
   PlayerCareer copyWith(
           {int? id,
           int? careerNumber,
+          String? agencyName,
+          String? phase,
           DateTime? startedAt,
           int? currentWeek,
           int? currentMonth,
           int? currentYear,
           String? status,
           Value<int?> finalScore = const Value.absent(),
+          int? awardsWon,
           Value<String?> legacyBonusApplied = const Value.absent()}) =>
       PlayerCareer(
         id: id ?? this.id,
         careerNumber: careerNumber ?? this.careerNumber,
+        agencyName: agencyName ?? this.agencyName,
+        phase: phase ?? this.phase,
         startedAt: startedAt ?? this.startedAt,
         currentWeek: currentWeek ?? this.currentWeek,
         currentMonth: currentMonth ?? this.currentMonth,
         currentYear: currentYear ?? this.currentYear,
         status: status ?? this.status,
         finalScore: finalScore.present ? finalScore.value : this.finalScore,
+        awardsWon: awardsWon ?? this.awardsWon,
         legacyBonusApplied: legacyBonusApplied.present
             ? legacyBonusApplied.value
             : this.legacyBonusApplied,
@@ -1366,6 +1436,9 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       careerNumber: data.careerNumber.present
           ? data.careerNumber.value
           : this.careerNumber,
+      agencyName:
+          data.agencyName.present ? data.agencyName.value : this.agencyName,
+      phase: data.phase.present ? data.phase.value : this.phase,
       startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
       currentWeek:
           data.currentWeek.present ? data.currentWeek.value : this.currentWeek,
@@ -1377,6 +1450,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       status: data.status.present ? data.status.value : this.status,
       finalScore:
           data.finalScore.present ? data.finalScore.value : this.finalScore,
+      awardsWon: data.awardsWon.present ? data.awardsWon.value : this.awardsWon,
       legacyBonusApplied: data.legacyBonusApplied.present
           ? data.legacyBonusApplied.value
           : this.legacyBonusApplied,
@@ -1388,88 +1462,120 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
     return (StringBuffer('PlayerCareer(')
           ..write('id: $id, ')
           ..write('careerNumber: $careerNumber, ')
+          ..write('agencyName: $agencyName, ')
+          ..write('phase: $phase, ')
           ..write('startedAt: $startedAt, ')
           ..write('currentWeek: $currentWeek, ')
           ..write('currentMonth: $currentMonth, ')
           ..write('currentYear: $currentYear, ')
           ..write('status: $status, ')
           ..write('finalScore: $finalScore, ')
+          ..write('awardsWon: $awardsWon, ')
           ..write('legacyBonusApplied: $legacyBonusApplied')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, careerNumber, startedAt, currentWeek,
-      currentMonth, currentYear, status, finalScore, legacyBonusApplied);
+  int get hashCode => Object.hash(
+      id,
+      careerNumber,
+      agencyName,
+      phase,
+      startedAt,
+      currentWeek,
+      currentMonth,
+      currentYear,
+      status,
+      finalScore,
+      awardsWon,
+      legacyBonusApplied);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is PlayerCareer &&
           other.id == this.id &&
           other.careerNumber == this.careerNumber &&
+          other.agencyName == this.agencyName &&
+          other.phase == this.phase &&
           other.startedAt == this.startedAt &&
           other.currentWeek == this.currentWeek &&
           other.currentMonth == this.currentMonth &&
           other.currentYear == this.currentYear &&
           other.status == this.status &&
           other.finalScore == this.finalScore &&
+          other.awardsWon == this.awardsWon &&
           other.legacyBonusApplied == this.legacyBonusApplied);
 }
 
 class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
   final Value<int> id;
   final Value<int> careerNumber;
+  final Value<String> agencyName;
+  final Value<String> phase;
   final Value<DateTime> startedAt;
   final Value<int> currentWeek;
   final Value<int> currentMonth;
   final Value<int> currentYear;
   final Value<String> status;
   final Value<int?> finalScore;
+  final Value<int> awardsWon;
   final Value<String?> legacyBonusApplied;
   const PlayerCareersCompanion({
     this.id = const Value.absent(),
     this.careerNumber = const Value.absent(),
+    this.agencyName = const Value.absent(),
+    this.phase = const Value.absent(),
     this.startedAt = const Value.absent(),
     this.currentWeek = const Value.absent(),
     this.currentMonth = const Value.absent(),
     this.currentYear = const Value.absent(),
     this.status = const Value.absent(),
     this.finalScore = const Value.absent(),
+    this.awardsWon = const Value.absent(),
     this.legacyBonusApplied = const Value.absent(),
   });
   PlayerCareersCompanion.insert({
     this.id = const Value.absent(),
     required int careerNumber,
+    this.agencyName = const Value.absent(),
+    this.phase = const Value.absent(),
     required DateTime startedAt,
     this.currentWeek = const Value.absent(),
     this.currentMonth = const Value.absent(),
     this.currentYear = const Value.absent(),
     this.status = const Value.absent(),
     this.finalScore = const Value.absent(),
+    this.awardsWon = const Value.absent(),
     this.legacyBonusApplied = const Value.absent(),
   })  : careerNumber = Value(careerNumber),
         startedAt = Value(startedAt);
   static Insertable<PlayerCareer> custom({
     Expression<int>? id,
     Expression<int>? careerNumber,
+    Expression<String>? agencyName,
+    Expression<String>? phase,
     Expression<DateTime>? startedAt,
     Expression<int>? currentWeek,
     Expression<int>? currentMonth,
     Expression<int>? currentYear,
     Expression<String>? status,
     Expression<int>? finalScore,
+    Expression<int>? awardsWon,
     Expression<String>? legacyBonusApplied,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (careerNumber != null) 'career_number': careerNumber,
+      if (agencyName != null) 'agency_name': agencyName,
+      if (phase != null) 'phase': phase,
       if (startedAt != null) 'started_at': startedAt,
       if (currentWeek != null) 'current_week': currentWeek,
       if (currentMonth != null) 'current_month': currentMonth,
       if (currentYear != null) 'current_year': currentYear,
       if (status != null) 'status': status,
       if (finalScore != null) 'final_score': finalScore,
+      if (awardsWon != null) 'awards_won': awardsWon,
       if (legacyBonusApplied != null)
         'legacy_bonus_applied': legacyBonusApplied,
     });
@@ -1478,22 +1584,28 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
   PlayerCareersCompanion copyWith(
       {Value<int>? id,
       Value<int>? careerNumber,
+      Value<String>? agencyName,
+      Value<String>? phase,
       Value<DateTime>? startedAt,
       Value<int>? currentWeek,
       Value<int>? currentMonth,
       Value<int>? currentYear,
       Value<String>? status,
       Value<int?>? finalScore,
+      Value<int>? awardsWon,
       Value<String?>? legacyBonusApplied}) {
     return PlayerCareersCompanion(
       id: id ?? this.id,
       careerNumber: careerNumber ?? this.careerNumber,
+      agencyName: agencyName ?? this.agencyName,
+      phase: phase ?? this.phase,
       startedAt: startedAt ?? this.startedAt,
       currentWeek: currentWeek ?? this.currentWeek,
       currentMonth: currentMonth ?? this.currentMonth,
       currentYear: currentYear ?? this.currentYear,
       status: status ?? this.status,
       finalScore: finalScore ?? this.finalScore,
+      awardsWon: awardsWon ?? this.awardsWon,
       legacyBonusApplied: legacyBonusApplied ?? this.legacyBonusApplied,
     );
   }
@@ -1506,6 +1618,12 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
     }
     if (careerNumber.present) {
       map['career_number'] = Variable<int>(careerNumber.value);
+    }
+    if (agencyName.present) {
+      map['agency_name'] = Variable<String>(agencyName.value);
+    }
+    if (phase.present) {
+      map['phase'] = Variable<String>(phase.value);
     }
     if (startedAt.present) {
       map['started_at'] = Variable<DateTime>(startedAt.value);
@@ -1525,6 +1643,9 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
     if (finalScore.present) {
       map['final_score'] = Variable<int>(finalScore.value);
     }
+    if (awardsWon.present) {
+      map['awards_won'] = Variable<int>(awardsWon.value);
+    }
     if (legacyBonusApplied.present) {
       map['legacy_bonus_applied'] = Variable<String>(legacyBonusApplied.value);
     }
@@ -1536,12 +1657,15 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
     return (StringBuffer('PlayerCareersCompanion(')
           ..write('id: $id, ')
           ..write('careerNumber: $careerNumber, ')
+          ..write('agencyName: $agencyName, ')
+          ..write('phase: $phase, ')
           ..write('startedAt: $startedAt, ')
           ..write('currentWeek: $currentWeek, ')
           ..write('currentMonth: $currentMonth, ')
           ..write('currentYear: $currentYear, ')
           ..write('status: $status, ')
           ..write('finalScore: $finalScore, ')
+          ..write('awardsWon: $awardsWon, ')
           ..write('legacyBonusApplied: $legacyBonusApplied')
           ..write(')'))
         .toString();
@@ -3314,6 +3438,26 @@ class $CareerHistoriesTable extends CareerHistories
   late final GeneratedColumn<int> peakChartPosition = GeneratedColumn<int>(
       'peak_chart_position', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _finalScoreMeta =
+      const VerificationMeta('finalScore');
+  @override
+  late final GeneratedColumn<int> finalScore = GeneratedColumn<int>(
+      'final_score', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _awardsWonMeta =
+      const VerificationMeta('awardsWon');
+  @override
+  late final GeneratedColumn<int> awardsWon = GeneratedColumn<int>(
+      'awards_won', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _agencyNameMeta =
+      const VerificationMeta('agencyName');
+  @override
+  late final GeneratedColumn<String> agencyName = GeneratedColumn<String>(
+      'agency_name', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _unlockedLegacyBonusMeta =
       const VerificationMeta('unlockedLegacyBonus');
   @override
@@ -3329,6 +3473,9 @@ class $CareerHistoriesTable extends CareerHistories
         finalPopularity,
         monthsPlayed,
         peakChartPosition,
+        finalScore,
+        awardsWon,
+        agencyName,
         unlockedLegacyBonus
       ];
   @override
@@ -3380,6 +3527,22 @@ class $CareerHistoriesTable extends CareerHistories
           peakChartPosition.isAcceptableOrUnknown(
               data['peak_chart_position']!, _peakChartPositionMeta));
     }
+    if (data.containsKey('final_score')) {
+      context.handle(
+          _finalScoreMeta,
+          finalScore.isAcceptableOrUnknown(
+              data['final_score']!, _finalScoreMeta));
+    }
+    if (data.containsKey('awards_won')) {
+      context.handle(_awardsWonMeta,
+          awardsWon.isAcceptableOrUnknown(data['awards_won']!, _awardsWonMeta));
+    }
+    if (data.containsKey('agency_name')) {
+      context.handle(
+          _agencyNameMeta,
+          agencyName.isAcceptableOrUnknown(
+              data['agency_name']!, _agencyNameMeta));
+    }
     if (data.containsKey('unlocked_legacy_bonus')) {
       context.handle(
           _unlockedLegacyBonusMeta,
@@ -3413,6 +3576,12 @@ class $CareerHistoriesTable extends CareerHistories
           .read(DriftSqlType.int, data['${effectivePrefix}months_played']),
       peakChartPosition: attachedDatabase.typeMapping.read(
           DriftSqlType.int, data['${effectivePrefix}peak_chart_position']),
+      finalScore: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}final_score']),
+      awardsWon: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}awards_won'])!,
+      agencyName: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}agency_name']),
       unlockedLegacyBonus: attachedDatabase.typeMapping.read(
           DriftSqlType.string, data['${effectivePrefix}unlocked_legacy_bonus']),
     );
@@ -3432,6 +3601,9 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
   final int? finalPopularity;
   final int? monthsPlayed;
   final int? peakChartPosition;
+  final int? finalScore;
+  final int awardsWon;
+  final String? agencyName;
   final String? unlockedLegacyBonus;
   const CareerHistory(
       {required this.id,
@@ -3441,6 +3613,9 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
       this.finalPopularity,
       this.monthsPlayed,
       this.peakChartPosition,
+      this.finalScore,
+      required this.awardsWon,
+      this.agencyName,
       this.unlockedLegacyBonus});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3459,6 +3634,13 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
     }
     if (!nullToAbsent || peakChartPosition != null) {
       map['peak_chart_position'] = Variable<int>(peakChartPosition);
+    }
+    if (!nullToAbsent || finalScore != null) {
+      map['final_score'] = Variable<int>(finalScore);
+    }
+    map['awards_won'] = Variable<int>(awardsWon);
+    if (!nullToAbsent || agencyName != null) {
+      map['agency_name'] = Variable<String>(agencyName);
     }
     if (!nullToAbsent || unlockedLegacyBonus != null) {
       map['unlocked_legacy_bonus'] = Variable<String>(unlockedLegacyBonus);
@@ -3483,6 +3665,13 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
       peakChartPosition: peakChartPosition == null && nullToAbsent
           ? const Value.absent()
           : Value(peakChartPosition),
+      finalScore: finalScore == null && nullToAbsent
+          ? const Value.absent()
+          : Value(finalScore),
+      awardsWon: Value(awardsWon),
+      agencyName: agencyName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(agencyName),
       unlockedLegacyBonus: unlockedLegacyBonus == null && nullToAbsent
           ? const Value.absent()
           : Value(unlockedLegacyBonus),
@@ -3500,6 +3689,9 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
       finalPopularity: serializer.fromJson<int?>(json['finalPopularity']),
       monthsPlayed: serializer.fromJson<int?>(json['monthsPlayed']),
       peakChartPosition: serializer.fromJson<int?>(json['peakChartPosition']),
+      finalScore: serializer.fromJson<int?>(json['finalScore']),
+      awardsWon: serializer.fromJson<int>(json['awardsWon']),
+      agencyName: serializer.fromJson<String?>(json['agencyName']),
       unlockedLegacyBonus:
           serializer.fromJson<String?>(json['unlockedLegacyBonus']),
     );
@@ -3515,6 +3707,9 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
       'finalPopularity': serializer.toJson<int?>(finalPopularity),
       'monthsPlayed': serializer.toJson<int?>(monthsPlayed),
       'peakChartPosition': serializer.toJson<int?>(peakChartPosition),
+      'finalScore': serializer.toJson<int?>(finalScore),
+      'awardsWon': serializer.toJson<int>(awardsWon),
+      'agencyName': serializer.toJson<String?>(agencyName),
       'unlockedLegacyBonus': serializer.toJson<String?>(unlockedLegacyBonus),
     };
   }
@@ -3527,6 +3722,9 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
           Value<int?> finalPopularity = const Value.absent(),
           Value<int?> monthsPlayed = const Value.absent(),
           Value<int?> peakChartPosition = const Value.absent(),
+          Value<int?> finalScore = const Value.absent(),
+          int? awardsWon,
+          Value<String?> agencyName = const Value.absent(),
           Value<String?> unlockedLegacyBonus = const Value.absent()}) =>
       CareerHistory(
         id: id ?? this.id,
@@ -3541,6 +3739,9 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
         peakChartPosition: peakChartPosition.present
             ? peakChartPosition.value
             : this.peakChartPosition,
+        finalScore: finalScore.present ? finalScore.value : this.finalScore,
+        awardsWon: awardsWon ?? this.awardsWon,
+        agencyName: agencyName.present ? agencyName.value : this.agencyName,
         unlockedLegacyBonus: unlockedLegacyBonus.present
             ? unlockedLegacyBonus.value
             : this.unlockedLegacyBonus,
@@ -3562,6 +3763,11 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
       peakChartPosition: data.peakChartPosition.present
           ? data.peakChartPosition.value
           : this.peakChartPosition,
+      finalScore:
+          data.finalScore.present ? data.finalScore.value : this.finalScore,
+      awardsWon: data.awardsWon.present ? data.awardsWon.value : this.awardsWon,
+      agencyName:
+          data.agencyName.present ? data.agencyName.value : this.agencyName,
       unlockedLegacyBonus: data.unlockedLegacyBonus.present
           ? data.unlockedLegacyBonus.value
           : this.unlockedLegacyBonus,
@@ -3578,14 +3784,27 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
           ..write('finalPopularity: $finalPopularity, ')
           ..write('monthsPlayed: $monthsPlayed, ')
           ..write('peakChartPosition: $peakChartPosition, ')
+          ..write('finalScore: $finalScore, ')
+          ..write('awardsWon: $awardsWon, ')
+          ..write('agencyName: $agencyName, ')
           ..write('unlockedLegacyBonus: $unlockedLegacyBonus')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, careerId, careerNumber, groupName,
-      finalPopularity, monthsPlayed, peakChartPosition, unlockedLegacyBonus);
+  int get hashCode => Object.hash(
+      id,
+      careerId,
+      careerNumber,
+      groupName,
+      finalPopularity,
+      monthsPlayed,
+      peakChartPosition,
+      finalScore,
+      awardsWon,
+      agencyName,
+      unlockedLegacyBonus);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3597,6 +3816,9 @@ class CareerHistory extends DataClass implements Insertable<CareerHistory> {
           other.finalPopularity == this.finalPopularity &&
           other.monthsPlayed == this.monthsPlayed &&
           other.peakChartPosition == this.peakChartPosition &&
+          other.finalScore == this.finalScore &&
+          other.awardsWon == this.awardsWon &&
+          other.agencyName == this.agencyName &&
           other.unlockedLegacyBonus == this.unlockedLegacyBonus);
 }
 
@@ -3608,6 +3830,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
   final Value<int?> finalPopularity;
   final Value<int?> monthsPlayed;
   final Value<int?> peakChartPosition;
+  final Value<int?> finalScore;
+  final Value<int> awardsWon;
+  final Value<String?> agencyName;
   final Value<String?> unlockedLegacyBonus;
   const CareerHistoriesCompanion({
     this.id = const Value.absent(),
@@ -3617,6 +3842,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
     this.finalPopularity = const Value.absent(),
     this.monthsPlayed = const Value.absent(),
     this.peakChartPosition = const Value.absent(),
+    this.finalScore = const Value.absent(),
+    this.awardsWon = const Value.absent(),
+    this.agencyName = const Value.absent(),
     this.unlockedLegacyBonus = const Value.absent(),
   });
   CareerHistoriesCompanion.insert({
@@ -3627,6 +3855,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
     this.finalPopularity = const Value.absent(),
     this.monthsPlayed = const Value.absent(),
     this.peakChartPosition = const Value.absent(),
+    this.finalScore = const Value.absent(),
+    this.awardsWon = const Value.absent(),
+    this.agencyName = const Value.absent(),
     this.unlockedLegacyBonus = const Value.absent(),
   })  : careerId = Value(careerId),
         careerNumber = Value(careerNumber);
@@ -3638,6 +3869,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
     Expression<int>? finalPopularity,
     Expression<int>? monthsPlayed,
     Expression<int>? peakChartPosition,
+    Expression<int>? finalScore,
+    Expression<int>? awardsWon,
+    Expression<String>? agencyName,
     Expression<String>? unlockedLegacyBonus,
   }) {
     return RawValuesInsertable({
@@ -3648,6 +3882,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
       if (finalPopularity != null) 'final_popularity': finalPopularity,
       if (monthsPlayed != null) 'months_played': monthsPlayed,
       if (peakChartPosition != null) 'peak_chart_position': peakChartPosition,
+      if (finalScore != null) 'final_score': finalScore,
+      if (awardsWon != null) 'awards_won': awardsWon,
+      if (agencyName != null) 'agency_name': agencyName,
       if (unlockedLegacyBonus != null)
         'unlocked_legacy_bonus': unlockedLegacyBonus,
     });
@@ -3661,6 +3898,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
       Value<int?>? finalPopularity,
       Value<int?>? monthsPlayed,
       Value<int?>? peakChartPosition,
+      Value<int?>? finalScore,
+      Value<int>? awardsWon,
+      Value<String?>? agencyName,
       Value<String?>? unlockedLegacyBonus}) {
     return CareerHistoriesCompanion(
       id: id ?? this.id,
@@ -3670,6 +3910,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
       finalPopularity: finalPopularity ?? this.finalPopularity,
       monthsPlayed: monthsPlayed ?? this.monthsPlayed,
       peakChartPosition: peakChartPosition ?? this.peakChartPosition,
+      finalScore: finalScore ?? this.finalScore,
+      awardsWon: awardsWon ?? this.awardsWon,
+      agencyName: agencyName ?? this.agencyName,
       unlockedLegacyBonus: unlockedLegacyBonus ?? this.unlockedLegacyBonus,
     );
   }
@@ -3698,6 +3941,15 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
     if (peakChartPosition.present) {
       map['peak_chart_position'] = Variable<int>(peakChartPosition.value);
     }
+    if (finalScore.present) {
+      map['final_score'] = Variable<int>(finalScore.value);
+    }
+    if (awardsWon.present) {
+      map['awards_won'] = Variable<int>(awardsWon.value);
+    }
+    if (agencyName.present) {
+      map['agency_name'] = Variable<String>(agencyName.value);
+    }
     if (unlockedLegacyBonus.present) {
       map['unlocked_legacy_bonus'] =
           Variable<String>(unlockedLegacyBonus.value);
@@ -3715,6 +3967,9 @@ class CareerHistoriesCompanion extends UpdateCompanion<CareerHistory> {
           ..write('finalPopularity: $finalPopularity, ')
           ..write('monthsPlayed: $monthsPlayed, ')
           ..write('peakChartPosition: $peakChartPosition, ')
+          ..write('finalScore: $finalScore, ')
+          ..write('awardsWon: $awardsWon, ')
+          ..write('agencyName: $agencyName, ')
           ..write('unlockedLegacyBonus: $unlockedLegacyBonus')
           ..write(')'))
         .toString();
@@ -5919,6 +6174,12 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
   late final GeneratedColumn<String> lyricProfile = GeneratedColumn<String>(
       'lyric_profile', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _albumIdMeta =
+      const VerificationMeta('albumId');
+  @override
+  late final GeneratedColumn<int> albumId = GeneratedColumn<int>(
+      'album_id', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -5930,7 +6191,8 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
         peakChartPosition,
         currentChartPosition,
         totalStreams,
-        lyricProfile
+        lyricProfile,
+        albumId
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5999,6 +6261,10 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
           lyricProfile.isAcceptableOrUnknown(
               data['lyric_profile']!, _lyricProfileMeta));
     }
+    if (data.containsKey('album_id')) {
+      context.handle(_albumIdMeta,
+          albumId.isAcceptableOrUnknown(data['album_id']!, _albumIdMeta));
+    }
     return context;
   }
 
@@ -6028,6 +6294,8 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
           .read(DriftSqlType.int, data['${effectivePrefix}total_streams'])!,
       lyricProfile: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}lyric_profile']),
+      albumId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}album_id']),
     );
   }
 
@@ -6048,6 +6316,7 @@ class Song extends DataClass implements Insertable<Song> {
   final int? currentChartPosition;
   final int totalStreams;
   final String? lyricProfile;
+  final int? albumId;
   const Song(
       {required this.id,
       required this.groupId,
@@ -6058,7 +6327,8 @@ class Song extends DataClass implements Insertable<Song> {
       this.peakChartPosition,
       this.currentChartPosition,
       required this.totalStreams,
-      this.lyricProfile});
+      this.lyricProfile,
+      this.albumId});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -6081,6 +6351,9 @@ class Song extends DataClass implements Insertable<Song> {
     map['total_streams'] = Variable<int>(totalStreams);
     if (!nullToAbsent || lyricProfile != null) {
       map['lyric_profile'] = Variable<String>(lyricProfile);
+    }
+    if (!nullToAbsent || albumId != null) {
+      map['album_id'] = Variable<int>(albumId);
     }
     return map;
   }
@@ -6106,6 +6379,9 @@ class Song extends DataClass implements Insertable<Song> {
       lyricProfile: lyricProfile == null && nullToAbsent
           ? const Value.absent()
           : Value(lyricProfile),
+      albumId: albumId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(albumId),
     );
   }
 
@@ -6124,6 +6400,7 @@ class Song extends DataClass implements Insertable<Song> {
           serializer.fromJson<int?>(json['currentChartPosition']),
       totalStreams: serializer.fromJson<int>(json['totalStreams']),
       lyricProfile: serializer.fromJson<String?>(json['lyricProfile']),
+      albumId: serializer.fromJson<int?>(json['albumId']),
     );
   }
   @override
@@ -6140,6 +6417,7 @@ class Song extends DataClass implements Insertable<Song> {
       'currentChartPosition': serializer.toJson<int?>(currentChartPosition),
       'totalStreams': serializer.toJson<int>(totalStreams),
       'lyricProfile': serializer.toJson<String?>(lyricProfile),
+      'albumId': serializer.toJson<int?>(albumId),
     };
   }
 
@@ -6153,7 +6431,8 @@ class Song extends DataClass implements Insertable<Song> {
           Value<int?> peakChartPosition = const Value.absent(),
           Value<int?> currentChartPosition = const Value.absent(),
           int? totalStreams,
-          Value<String?> lyricProfile = const Value.absent()}) =>
+          Value<String?> lyricProfile = const Value.absent(),
+          Value<int?> albumId = const Value.absent()}) =>
       Song(
         id: id ?? this.id,
         groupId: groupId ?? this.groupId,
@@ -6171,6 +6450,7 @@ class Song extends DataClass implements Insertable<Song> {
         totalStreams: totalStreams ?? this.totalStreams,
         lyricProfile:
             lyricProfile.present ? lyricProfile.value : this.lyricProfile,
+        albumId: albumId.present ? albumId.value : this.albumId,
       );
   Song copyWithCompanion(SongsCompanion data) {
     return Song(
@@ -6196,6 +6476,7 @@ class Song extends DataClass implements Insertable<Song> {
       lyricProfile: data.lyricProfile.present
           ? data.lyricProfile.value
           : this.lyricProfile,
+      albumId: data.albumId.present ? data.albumId.value : this.albumId,
     );
   }
 
@@ -6211,7 +6492,8 @@ class Song extends DataClass implements Insertable<Song> {
           ..write('peakChartPosition: $peakChartPosition, ')
           ..write('currentChartPosition: $currentChartPosition, ')
           ..write('totalStreams: $totalStreams, ')
-          ..write('lyricProfile: $lyricProfile')
+          ..write('lyricProfile: $lyricProfile, ')
+          ..write('albumId: $albumId')
           ..write(')'))
         .toString();
   }
@@ -6227,7 +6509,8 @@ class Song extends DataClass implements Insertable<Song> {
       peakChartPosition,
       currentChartPosition,
       totalStreams,
-      lyricProfile);
+      lyricProfile,
+      albumId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6241,7 +6524,8 @@ class Song extends DataClass implements Insertable<Song> {
           other.peakChartPosition == this.peakChartPosition &&
           other.currentChartPosition == this.currentChartPosition &&
           other.totalStreams == this.totalStreams &&
-          other.lyricProfile == this.lyricProfile);
+          other.lyricProfile == this.lyricProfile &&
+          other.albumId == this.albumId);
 }
 
 class SongsCompanion extends UpdateCompanion<Song> {
@@ -6255,6 +6539,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
   final Value<int?> currentChartPosition;
   final Value<int> totalStreams;
   final Value<String?> lyricProfile;
+  final Value<int?> albumId;
   const SongsCompanion({
     this.id = const Value.absent(),
     this.groupId = const Value.absent(),
@@ -6266,6 +6551,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
     this.currentChartPosition = const Value.absent(),
     this.totalStreams = const Value.absent(),
     this.lyricProfile = const Value.absent(),
+    this.albumId = const Value.absent(),
   });
   SongsCompanion.insert({
     this.id = const Value.absent(),
@@ -6278,6 +6564,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
     this.currentChartPosition = const Value.absent(),
     this.totalStreams = const Value.absent(),
     this.lyricProfile = const Value.absent(),
+    this.albumId = const Value.absent(),
   })  : groupId = Value(groupId),
         title = Value(title),
         releaseMonth = Value(releaseMonth);
@@ -6292,6 +6579,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
     Expression<int>? currentChartPosition,
     Expression<int>? totalStreams,
     Expression<String>? lyricProfile,
+    Expression<int>? albumId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -6305,6 +6593,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
         'current_chart_position': currentChartPosition,
       if (totalStreams != null) 'total_streams': totalStreams,
       if (lyricProfile != null) 'lyric_profile': lyricProfile,
+      if (albumId != null) 'album_id': albumId,
     });
   }
 
@@ -6318,7 +6607,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
       Value<int?>? peakChartPosition,
       Value<int?>? currentChartPosition,
       Value<int>? totalStreams,
-      Value<String?>? lyricProfile}) {
+      Value<String?>? lyricProfile,
+      Value<int?>? albumId}) {
     return SongsCompanion(
       id: id ?? this.id,
       groupId: groupId ?? this.groupId,
@@ -6330,6 +6620,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
       currentChartPosition: currentChartPosition ?? this.currentChartPosition,
       totalStreams: totalStreams ?? this.totalStreams,
       lyricProfile: lyricProfile ?? this.lyricProfile,
+      albumId: albumId ?? this.albumId,
     );
   }
 
@@ -6366,6 +6657,9 @@ class SongsCompanion extends UpdateCompanion<Song> {
     if (lyricProfile.present) {
       map['lyric_profile'] = Variable<String>(lyricProfile.value);
     }
+    if (albumId.present) {
+      map['album_id'] = Variable<int>(albumId.value);
+    }
     return map;
   }
 
@@ -6381,7 +6675,392 @@ class SongsCompanion extends UpdateCompanion<Song> {
           ..write('peakChartPosition: $peakChartPosition, ')
           ..write('currentChartPosition: $currentChartPosition, ')
           ..write('totalStreams: $totalStreams, ')
-          ..write('lyricProfile: $lyricProfile')
+          ..write('lyricProfile: $lyricProfile, ')
+          ..write('albumId: $albumId')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AlbumsTable extends Albums with TableInfo<$AlbumsTable, Album> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AlbumsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _groupIdMeta =
+      const VerificationMeta('groupId');
+  @override
+  late final GeneratedColumn<int> groupId = GeneratedColumn<int>(
+      'group_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES "groups" (id)'));
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+      'title', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _releaseMonthMeta =
+      const VerificationMeta('releaseMonth');
+  @override
+  late final GeneratedColumn<int> releaseMonth = GeneratedColumn<int>(
+      'release_month', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _trackCountMeta =
+      const VerificationMeta('trackCount');
+  @override
+  late final GeneratedColumn<int> trackCount = GeneratedColumn<int>(
+      'track_count', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _avgQualityMeta =
+      const VerificationMeta('avgQuality');
+  @override
+  late final GeneratedColumn<int> avgQuality = GeneratedColumn<int>(
+      'avg_quality', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _popBoostMeta =
+      const VerificationMeta('popBoost');
+  @override
+  late final GeneratedColumn<int> popBoost = GeneratedColumn<int>(
+      'pop_boost', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  @override
+  List<GeneratedColumn> get $columns =>
+      [id, groupId, title, releaseMonth, trackCount, avgQuality, popBoost];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'albums';
+  @override
+  VerificationContext validateIntegrity(Insertable<Album> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('group_id')) {
+      context.handle(_groupIdMeta,
+          groupId.isAcceptableOrUnknown(data['group_id']!, _groupIdMeta));
+    } else if (isInserting) {
+      context.missing(_groupIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('release_month')) {
+      context.handle(
+          _releaseMonthMeta,
+          releaseMonth.isAcceptableOrUnknown(
+              data['release_month']!, _releaseMonthMeta));
+    } else if (isInserting) {
+      context.missing(_releaseMonthMeta);
+    }
+    if (data.containsKey('track_count')) {
+      context.handle(
+          _trackCountMeta,
+          trackCount.isAcceptableOrUnknown(
+              data['track_count']!, _trackCountMeta));
+    } else if (isInserting) {
+      context.missing(_trackCountMeta);
+    }
+    if (data.containsKey('avg_quality')) {
+      context.handle(
+          _avgQualityMeta,
+          avgQuality.isAcceptableOrUnknown(
+              data['avg_quality']!, _avgQualityMeta));
+    } else if (isInserting) {
+      context.missing(_avgQualityMeta);
+    }
+    if (data.containsKey('pop_boost')) {
+      context.handle(_popBoostMeta,
+          popBoost.isAcceptableOrUnknown(data['pop_boost']!, _popBoostMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Album map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Album(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      groupId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}group_id'])!,
+      title: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      releaseMonth: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}release_month'])!,
+      trackCount: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}track_count'])!,
+      avgQuality: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}avg_quality'])!,
+      popBoost: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}pop_boost'])!,
+    );
+  }
+
+  @override
+  $AlbumsTable createAlias(String alias) {
+    return $AlbumsTable(attachedDatabase, alias);
+  }
+}
+
+class Album extends DataClass implements Insertable<Album> {
+  final int id;
+  final int groupId;
+  final String title;
+  final int releaseMonth;
+  final int trackCount;
+  final int avgQuality;
+  final int popBoost;
+  const Album(
+      {required this.id,
+      required this.groupId,
+      required this.title,
+      required this.releaseMonth,
+      required this.trackCount,
+      required this.avgQuality,
+      required this.popBoost});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['group_id'] = Variable<int>(groupId);
+    map['title'] = Variable<String>(title);
+    map['release_month'] = Variable<int>(releaseMonth);
+    map['track_count'] = Variable<int>(trackCount);
+    map['avg_quality'] = Variable<int>(avgQuality);
+    map['pop_boost'] = Variable<int>(popBoost);
+    return map;
+  }
+
+  AlbumsCompanion toCompanion(bool nullToAbsent) {
+    return AlbumsCompanion(
+      id: Value(id),
+      groupId: Value(groupId),
+      title: Value(title),
+      releaseMonth: Value(releaseMonth),
+      trackCount: Value(trackCount),
+      avgQuality: Value(avgQuality),
+      popBoost: Value(popBoost),
+    );
+  }
+
+  factory Album.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Album(
+      id: serializer.fromJson<int>(json['id']),
+      groupId: serializer.fromJson<int>(json['groupId']),
+      title: serializer.fromJson<String>(json['title']),
+      releaseMonth: serializer.fromJson<int>(json['releaseMonth']),
+      trackCount: serializer.fromJson<int>(json['trackCount']),
+      avgQuality: serializer.fromJson<int>(json['avgQuality']),
+      popBoost: serializer.fromJson<int>(json['popBoost']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'groupId': serializer.toJson<int>(groupId),
+      'title': serializer.toJson<String>(title),
+      'releaseMonth': serializer.toJson<int>(releaseMonth),
+      'trackCount': serializer.toJson<int>(trackCount),
+      'avgQuality': serializer.toJson<int>(avgQuality),
+      'popBoost': serializer.toJson<int>(popBoost),
+    };
+  }
+
+  Album copyWith(
+          {int? id,
+          int? groupId,
+          String? title,
+          int? releaseMonth,
+          int? trackCount,
+          int? avgQuality,
+          int? popBoost}) =>
+      Album(
+        id: id ?? this.id,
+        groupId: groupId ?? this.groupId,
+        title: title ?? this.title,
+        releaseMonth: releaseMonth ?? this.releaseMonth,
+        trackCount: trackCount ?? this.trackCount,
+        avgQuality: avgQuality ?? this.avgQuality,
+        popBoost: popBoost ?? this.popBoost,
+      );
+  Album copyWithCompanion(AlbumsCompanion data) {
+    return Album(
+      id: data.id.present ? data.id.value : this.id,
+      groupId: data.groupId.present ? data.groupId.value : this.groupId,
+      title: data.title.present ? data.title.value : this.title,
+      releaseMonth: data.releaseMonth.present
+          ? data.releaseMonth.value
+          : this.releaseMonth,
+      trackCount:
+          data.trackCount.present ? data.trackCount.value : this.trackCount,
+      avgQuality:
+          data.avgQuality.present ? data.avgQuality.value : this.avgQuality,
+      popBoost: data.popBoost.present ? data.popBoost.value : this.popBoost,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Album(')
+          ..write('id: $id, ')
+          ..write('groupId: $groupId, ')
+          ..write('title: $title, ')
+          ..write('releaseMonth: $releaseMonth, ')
+          ..write('trackCount: $trackCount, ')
+          ..write('avgQuality: $avgQuality, ')
+          ..write('popBoost: $popBoost')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      id, groupId, title, releaseMonth, trackCount, avgQuality, popBoost);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Album &&
+          other.id == this.id &&
+          other.groupId == this.groupId &&
+          other.title == this.title &&
+          other.releaseMonth == this.releaseMonth &&
+          other.trackCount == this.trackCount &&
+          other.avgQuality == this.avgQuality &&
+          other.popBoost == this.popBoost);
+}
+
+class AlbumsCompanion extends UpdateCompanion<Album> {
+  final Value<int> id;
+  final Value<int> groupId;
+  final Value<String> title;
+  final Value<int> releaseMonth;
+  final Value<int> trackCount;
+  final Value<int> avgQuality;
+  final Value<int> popBoost;
+  const AlbumsCompanion({
+    this.id = const Value.absent(),
+    this.groupId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.releaseMonth = const Value.absent(),
+    this.trackCount = const Value.absent(),
+    this.avgQuality = const Value.absent(),
+    this.popBoost = const Value.absent(),
+  });
+  AlbumsCompanion.insert({
+    this.id = const Value.absent(),
+    required int groupId,
+    required String title,
+    required int releaseMonth,
+    required int trackCount,
+    required int avgQuality,
+    this.popBoost = const Value.absent(),
+  })  : groupId = Value(groupId),
+        title = Value(title),
+        releaseMonth = Value(releaseMonth),
+        trackCount = Value(trackCount),
+        avgQuality = Value(avgQuality);
+  static Insertable<Album> custom({
+    Expression<int>? id,
+    Expression<int>? groupId,
+    Expression<String>? title,
+    Expression<int>? releaseMonth,
+    Expression<int>? trackCount,
+    Expression<int>? avgQuality,
+    Expression<int>? popBoost,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (groupId != null) 'group_id': groupId,
+      if (title != null) 'title': title,
+      if (releaseMonth != null) 'release_month': releaseMonth,
+      if (trackCount != null) 'track_count': trackCount,
+      if (avgQuality != null) 'avg_quality': avgQuality,
+      if (popBoost != null) 'pop_boost': popBoost,
+    });
+  }
+
+  AlbumsCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? groupId,
+      Value<String>? title,
+      Value<int>? releaseMonth,
+      Value<int>? trackCount,
+      Value<int>? avgQuality,
+      Value<int>? popBoost}) {
+    return AlbumsCompanion(
+      id: id ?? this.id,
+      groupId: groupId ?? this.groupId,
+      title: title ?? this.title,
+      releaseMonth: releaseMonth ?? this.releaseMonth,
+      trackCount: trackCount ?? this.trackCount,
+      avgQuality: avgQuality ?? this.avgQuality,
+      popBoost: popBoost ?? this.popBoost,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (groupId.present) {
+      map['group_id'] = Variable<int>(groupId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (releaseMonth.present) {
+      map['release_month'] = Variable<int>(releaseMonth.value);
+    }
+    if (trackCount.present) {
+      map['track_count'] = Variable<int>(trackCount.value);
+    }
+    if (avgQuality.present) {
+      map['avg_quality'] = Variable<int>(avgQuality.value);
+    }
+    if (popBoost.present) {
+      map['pop_boost'] = Variable<int>(popBoost.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AlbumsCompanion(')
+          ..write('id: $id, ')
+          ..write('groupId: $groupId, ')
+          ..write('title: $title, ')
+          ..write('releaseMonth: $releaseMonth, ')
+          ..write('trackCount: $trackCount, ')
+          ..write('avgQuality: $avgQuality, ')
+          ..write('popBoost: $popBoost')
           ..write(')'))
         .toString();
   }
@@ -9389,6 +10068,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $GroupsTable groups = $GroupsTable(this);
   late final $GroupMembersTable groupMembers = $GroupMembersTable(this);
   late final $SongsTable songs = $SongsTable(this);
+  late final $AlbumsTable albums = $AlbumsTable(this);
   late final $CardPacksTable cardPacks = $CardPacksTable(this);
   late final $PackPoolItemsTable packPoolItems = $PackPoolItemsTable(this);
   late final $CoachesTable coaches = $CoachesTable(this);
@@ -9429,6 +10109,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         groups,
         groupMembers,
         songs,
+        albums,
         cardPacks,
         packPoolItems,
         coaches,
@@ -10133,24 +10814,30 @@ typedef $$PlayerCareersTableCreateCompanionBuilder = PlayerCareersCompanion
     Function({
   Value<int> id,
   required int careerNumber,
+  Value<String> agencyName,
+  Value<String> phase,
   required DateTime startedAt,
   Value<int> currentWeek,
   Value<int> currentMonth,
   Value<int> currentYear,
   Value<String> status,
   Value<int?> finalScore,
+  Value<int> awardsWon,
   Value<String?> legacyBonusApplied,
 });
 typedef $$PlayerCareersTableUpdateCompanionBuilder = PlayerCareersCompanion
     Function({
   Value<int> id,
   Value<int> careerNumber,
+  Value<String> agencyName,
+  Value<String> phase,
   Value<DateTime> startedAt,
   Value<int> currentWeek,
   Value<int> currentMonth,
   Value<int> currentYear,
   Value<String> status,
   Value<int?> finalScore,
+  Value<int> awardsWon,
   Value<String?> legacyBonusApplied,
 });
 
@@ -10294,6 +10981,12 @@ class $$PlayerCareersTableFilterComposer
   ColumnFilters<int> get careerNumber => $composableBuilder(
       column: $table.careerNumber, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<String> get agencyName => $composableBuilder(
+      column: $table.agencyName, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get phase => $composableBuilder(
+      column: $table.phase, builder: (column) => ColumnFilters(column));
+
   ColumnFilters<DateTime> get startedAt => $composableBuilder(
       column: $table.startedAt, builder: (column) => ColumnFilters(column));
 
@@ -10311,6 +11004,9 @@ class $$PlayerCareersTableFilterComposer
 
   ColumnFilters<int> get finalScore => $composableBuilder(
       column: $table.finalScore, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get awardsWon => $composableBuilder(
+      column: $table.awardsWon, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get legacyBonusApplied => $composableBuilder(
       column: $table.legacyBonusApplied,
@@ -10501,6 +11197,12 @@ class $$PlayerCareersTableOrderingComposer
       column: $table.careerNumber,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get agencyName => $composableBuilder(
+      column: $table.agencyName, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get phase => $composableBuilder(
+      column: $table.phase, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get startedAt => $composableBuilder(
       column: $table.startedAt, builder: (column) => ColumnOrderings(column));
 
@@ -10519,6 +11221,9 @@ class $$PlayerCareersTableOrderingComposer
 
   ColumnOrderings<int> get finalScore => $composableBuilder(
       column: $table.finalScore, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get awardsWon => $composableBuilder(
+      column: $table.awardsWon, builder: (column) => ColumnOrderings(column));
 
   ColumnOrderings<String> get legacyBonusApplied => $composableBuilder(
       column: $table.legacyBonusApplied,
@@ -10540,6 +11245,12 @@ class $$PlayerCareersTableAnnotationComposer
   GeneratedColumn<int> get careerNumber => $composableBuilder(
       column: $table.careerNumber, builder: (column) => column);
 
+  GeneratedColumn<String> get agencyName => $composableBuilder(
+      column: $table.agencyName, builder: (column) => column);
+
+  GeneratedColumn<String> get phase =>
+      $composableBuilder(column: $table.phase, builder: (column) => column);
+
   GeneratedColumn<DateTime> get startedAt =>
       $composableBuilder(column: $table.startedAt, builder: (column) => column);
 
@@ -10557,6 +11268,9 @@ class $$PlayerCareersTableAnnotationComposer
 
   GeneratedColumn<int> get finalScore => $composableBuilder(
       column: $table.finalScore, builder: (column) => column);
+
+  GeneratedColumn<int> get awardsWon =>
+      $composableBuilder(column: $table.awardsWon, builder: (column) => column);
 
   GeneratedColumn<String> get legacyBonusApplied => $composableBuilder(
       column: $table.legacyBonusApplied, builder: (column) => column);
@@ -10765,45 +11479,57 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
           updateCompanionCallback: ({
             Value<int> id = const Value.absent(),
             Value<int> careerNumber = const Value.absent(),
+            Value<String> agencyName = const Value.absent(),
+            Value<String> phase = const Value.absent(),
             Value<DateTime> startedAt = const Value.absent(),
             Value<int> currentWeek = const Value.absent(),
             Value<int> currentMonth = const Value.absent(),
             Value<int> currentYear = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<int?> finalScore = const Value.absent(),
+            Value<int> awardsWon = const Value.absent(),
             Value<String?> legacyBonusApplied = const Value.absent(),
           }) =>
               PlayerCareersCompanion(
             id: id,
             careerNumber: careerNumber,
+            agencyName: agencyName,
+            phase: phase,
             startedAt: startedAt,
             currentWeek: currentWeek,
             currentMonth: currentMonth,
             currentYear: currentYear,
             status: status,
             finalScore: finalScore,
+            awardsWon: awardsWon,
             legacyBonusApplied: legacyBonusApplied,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
             required int careerNumber,
+            Value<String> agencyName = const Value.absent(),
+            Value<String> phase = const Value.absent(),
             required DateTime startedAt,
             Value<int> currentWeek = const Value.absent(),
             Value<int> currentMonth = const Value.absent(),
             Value<int> currentYear = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<int?> finalScore = const Value.absent(),
+            Value<int> awardsWon = const Value.absent(),
             Value<String?> legacyBonusApplied = const Value.absent(),
           }) =>
               PlayerCareersCompanion.insert(
             id: id,
             careerNumber: careerNumber,
+            agencyName: agencyName,
+            phase: phase,
             startedAt: startedAt,
             currentWeek: currentWeek,
             currentMonth: currentMonth,
             currentYear: currentYear,
             status: status,
             finalScore: finalScore,
+            awardsWon: awardsWon,
             legacyBonusApplied: legacyBonusApplied,
           ),
           withReferenceMapper: (p0) => p0
@@ -12164,6 +12890,9 @@ typedef $$CareerHistoriesTableCreateCompanionBuilder = CareerHistoriesCompanion
   Value<int?> finalPopularity,
   Value<int?> monthsPlayed,
   Value<int?> peakChartPosition,
+  Value<int?> finalScore,
+  Value<int> awardsWon,
+  Value<String?> agencyName,
   Value<String?> unlockedLegacyBonus,
 });
 typedef $$CareerHistoriesTableUpdateCompanionBuilder = CareerHistoriesCompanion
@@ -12175,6 +12904,9 @@ typedef $$CareerHistoriesTableUpdateCompanionBuilder = CareerHistoriesCompanion
   Value<int?> finalPopularity,
   Value<int?> monthsPlayed,
   Value<int?> peakChartPosition,
+  Value<int?> finalScore,
+  Value<int> awardsWon,
+  Value<String?> agencyName,
   Value<String?> unlockedLegacyBonus,
 });
 
@@ -12227,6 +12959,15 @@ class $$CareerHistoriesTableFilterComposer
   ColumnFilters<int> get peakChartPosition => $composableBuilder(
       column: $table.peakChartPosition,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get finalScore => $composableBuilder(
+      column: $table.finalScore, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get awardsWon => $composableBuilder(
+      column: $table.awardsWon, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get agencyName => $composableBuilder(
+      column: $table.agencyName, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get unlockedLegacyBonus => $composableBuilder(
       column: $table.unlockedLegacyBonus,
@@ -12284,6 +13025,15 @@ class $$CareerHistoriesTableOrderingComposer
       column: $table.peakChartPosition,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get finalScore => $composableBuilder(
+      column: $table.finalScore, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get awardsWon => $composableBuilder(
+      column: $table.awardsWon, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get agencyName => $composableBuilder(
+      column: $table.agencyName, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get unlockedLegacyBonus => $composableBuilder(
       column: $table.unlockedLegacyBonus,
       builder: (column) => ColumnOrderings(column));
@@ -12335,6 +13085,15 @@ class $$CareerHistoriesTableAnnotationComposer
 
   GeneratedColumn<int> get peakChartPosition => $composableBuilder(
       column: $table.peakChartPosition, builder: (column) => column);
+
+  GeneratedColumn<int> get finalScore => $composableBuilder(
+      column: $table.finalScore, builder: (column) => column);
+
+  GeneratedColumn<int> get awardsWon =>
+      $composableBuilder(column: $table.awardsWon, builder: (column) => column);
+
+  GeneratedColumn<String> get agencyName => $composableBuilder(
+      column: $table.agencyName, builder: (column) => column);
 
   GeneratedColumn<String> get unlockedLegacyBonus => $composableBuilder(
       column: $table.unlockedLegacyBonus, builder: (column) => column);
@@ -12391,6 +13150,9 @@ class $$CareerHistoriesTableTableManager extends RootTableManager<
             Value<int?> finalPopularity = const Value.absent(),
             Value<int?> monthsPlayed = const Value.absent(),
             Value<int?> peakChartPosition = const Value.absent(),
+            Value<int?> finalScore = const Value.absent(),
+            Value<int> awardsWon = const Value.absent(),
+            Value<String?> agencyName = const Value.absent(),
             Value<String?> unlockedLegacyBonus = const Value.absent(),
           }) =>
               CareerHistoriesCompanion(
@@ -12401,6 +13163,9 @@ class $$CareerHistoriesTableTableManager extends RootTableManager<
             finalPopularity: finalPopularity,
             monthsPlayed: monthsPlayed,
             peakChartPosition: peakChartPosition,
+            finalScore: finalScore,
+            awardsWon: awardsWon,
+            agencyName: agencyName,
             unlockedLegacyBonus: unlockedLegacyBonus,
           ),
           createCompanionCallback: ({
@@ -12411,6 +13176,9 @@ class $$CareerHistoriesTableTableManager extends RootTableManager<
             Value<int?> finalPopularity = const Value.absent(),
             Value<int?> monthsPlayed = const Value.absent(),
             Value<int?> peakChartPosition = const Value.absent(),
+            Value<int?> finalScore = const Value.absent(),
+            Value<int> awardsWon = const Value.absent(),
+            Value<String?> agencyName = const Value.absent(),
             Value<String?> unlockedLegacyBonus = const Value.absent(),
           }) =>
               CareerHistoriesCompanion.insert(
@@ -12421,6 +13189,9 @@ class $$CareerHistoriesTableTableManager extends RootTableManager<
             finalPopularity: finalPopularity,
             monthsPlayed: monthsPlayed,
             peakChartPosition: peakChartPosition,
+            finalScore: finalScore,
+            awardsWon: awardsWon,
+            agencyName: agencyName,
             unlockedLegacyBonus: unlockedLegacyBonus,
           ),
           withReferenceMapper: (p0) => p0
@@ -13738,6 +14509,20 @@ final class $$GroupsTableReferences
         manager.$state.copyWith(prefetchedData: cache));
   }
 
+  static MultiTypedResultKey<$AlbumsTable, List<Album>> _albumsRefsTable(
+          _$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(db.albums,
+          aliasName: 'groups__id__albums__group_id');
+
+  $$AlbumsTableProcessedTableManager get albumsRefs {
+    final manager = $$AlbumsTableTableManager($_db, $_db.albums)
+        .filter((f) => f.groupId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_albumsRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
   static MultiTypedResultKey<$EventsTable, List<Event>> _eventsRefsTable(
           _$AppDatabase db) =>
       MultiTypedResultKey.fromTable(db.events,
@@ -13874,6 +14659,27 @@ class $$GroupsTableFilterComposer
             $$SongsTableFilterComposer(
               $db: $db,
               $table: $db.songs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> albumsRefs(
+      Expression<bool> Function($$AlbumsTableFilterComposer f) f) {
+    final $$AlbumsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.albums,
+        getReferencedColumn: (t) => t.groupId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$AlbumsTableFilterComposer(
+              $db: $db,
+              $table: $db.albums,
               $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
               joinBuilder: joinBuilder,
               $removeJoinBuilderFromRootComposer:
@@ -14110,6 +14916,27 @@ class $$GroupsTableAnnotationComposer
     return f(composer);
   }
 
+  Expression<T> albumsRefs<T extends Object>(
+      Expression<T> Function($$AlbumsTableAnnotationComposer a) f) {
+    final $$AlbumsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.albums,
+        getReferencedColumn: (t) => t.groupId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$AlbumsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.albums,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
   Expression<T> eventsRefs<T extends Object>(
       Expression<T> Function($$EventsTableAnnotationComposer a) f) {
     final $$EventsTableAnnotationComposer composer = $composerBuilder(
@@ -14168,6 +14995,7 @@ class $$GroupsTableTableManager extends RootTableManager<
         {bool careerId,
         bool groupMembersRefs,
         bool songsRefs,
+        bool albumsRefs,
         bool eventsRefs,
         bool monthlyStatsRefs})> {
   $$GroupsTableTableManager(_$AppDatabase db, $GroupsTable table)
@@ -14252,6 +15080,7 @@ class $$GroupsTableTableManager extends RootTableManager<
               {careerId = false,
               groupMembersRefs = false,
               songsRefs = false,
+              albumsRefs = false,
               eventsRefs = false,
               monthlyStatsRefs = false}) {
             return PrefetchHooks(
@@ -14259,6 +15088,7 @@ class $$GroupsTableTableManager extends RootTableManager<
               explicitlyWatchedTables: [
                 if (groupMembersRefs) db.groupMembers,
                 if (songsRefs) db.songs,
+                if (albumsRefs) db.albums,
                 if (eventsRefs) db.events,
                 if (monthlyStatsRefs) db.monthlyStats
               ],
@@ -14312,6 +15142,17 @@ class $$GroupsTableTableManager extends RootTableManager<
                                 referencedItems) =>
                             referencedItems.where((e) => e.groupId == item.id),
                         typedResults: items),
+                  if (albumsRefs)
+                    await $_getPrefetchedData<Group, $GroupsTable, Album>(
+                        currentTable: table,
+                        referencedTable:
+                            $$GroupsTableReferences._albumsRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$GroupsTableReferences(db, table, p0).albumsRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.groupId == item.id),
+                        typedResults: items),
                   if (eventsRefs)
                     await $_getPrefetchedData<Group, $GroupsTable, Event>(
                         currentTable: table,
@@ -14357,6 +15198,7 @@ typedef $$GroupsTableProcessedTableManager = ProcessedTableManager<
         {bool careerId,
         bool groupMembersRefs,
         bool songsRefs,
+        bool albumsRefs,
         bool eventsRefs,
         bool monthlyStatsRefs})>;
 typedef $$GroupMembersTableCreateCompanionBuilder = GroupMembersCompanion
@@ -14728,6 +15570,7 @@ typedef $$SongsTableCreateCompanionBuilder = SongsCompanion Function({
   Value<int?> currentChartPosition,
   Value<int> totalStreams,
   Value<String?> lyricProfile,
+  Value<int?> albumId,
 });
 typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<int> id,
@@ -14740,6 +15583,7 @@ typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<int?> currentChartPosition,
   Value<int> totalStreams,
   Value<String?> lyricProfile,
+  Value<int?> albumId,
 });
 
 final class $$SongsTableReferences
@@ -14797,6 +15641,9 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<String> get lyricProfile => $composableBuilder(
       column: $table.lyricProfile, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get albumId => $composableBuilder(
+      column: $table.albumId, builder: (column) => ColumnFilters(column));
 
   $$GroupsTableFilterComposer get groupId {
     final $$GroupsTableFilterComposer composer = $composerBuilder(
@@ -14861,6 +15708,9 @@ class $$SongsTableOrderingComposer
       column: $table.lyricProfile,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get albumId => $composableBuilder(
+      column: $table.albumId, builder: (column) => ColumnOrderings(column));
+
   $$GroupsTableOrderingComposer get groupId {
     final $$GroupsTableOrderingComposer composer = $composerBuilder(
         composer: this,
@@ -14918,6 +15768,9 @@ class $$SongsTableAnnotationComposer
   GeneratedColumn<String> get lyricProfile => $composableBuilder(
       column: $table.lyricProfile, builder: (column) => column);
 
+  GeneratedColumn<int> get albumId =>
+      $composableBuilder(column: $table.albumId, builder: (column) => column);
+
   $$GroupsTableAnnotationComposer get groupId {
     final $$GroupsTableAnnotationComposer composer = $composerBuilder(
         composer: this,
@@ -14972,6 +15825,7 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<int?> currentChartPosition = const Value.absent(),
             Value<int> totalStreams = const Value.absent(),
             Value<String?> lyricProfile = const Value.absent(),
+            Value<int?> albumId = const Value.absent(),
           }) =>
               SongsCompanion(
             id: id,
@@ -14984,6 +15838,7 @@ class $$SongsTableTableManager extends RootTableManager<
             currentChartPosition: currentChartPosition,
             totalStreams: totalStreams,
             lyricProfile: lyricProfile,
+            albumId: albumId,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -14996,6 +15851,7 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<int?> currentChartPosition = const Value.absent(),
             Value<int> totalStreams = const Value.absent(),
             Value<String?> lyricProfile = const Value.absent(),
+            Value<int?> albumId = const Value.absent(),
           }) =>
               SongsCompanion.insert(
             id: id,
@@ -15008,6 +15864,7 @@ class $$SongsTableTableManager extends RootTableManager<
             currentChartPosition: currentChartPosition,
             totalStreams: totalStreams,
             lyricProfile: lyricProfile,
+            albumId: albumId,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) =>
@@ -15061,6 +15918,300 @@ typedef $$SongsTableProcessedTableManager = ProcessedTableManager<
     $$SongsTableUpdateCompanionBuilder,
     (Song, $$SongsTableReferences),
     Song,
+    PrefetchHooks Function({bool groupId})>;
+typedef $$AlbumsTableCreateCompanionBuilder = AlbumsCompanion Function({
+  Value<int> id,
+  required int groupId,
+  required String title,
+  required int releaseMonth,
+  required int trackCount,
+  required int avgQuality,
+  Value<int> popBoost,
+});
+typedef $$AlbumsTableUpdateCompanionBuilder = AlbumsCompanion Function({
+  Value<int> id,
+  Value<int> groupId,
+  Value<String> title,
+  Value<int> releaseMonth,
+  Value<int> trackCount,
+  Value<int> avgQuality,
+  Value<int> popBoost,
+});
+
+final class $$AlbumsTableReferences
+    extends BaseReferences<_$AppDatabase, $AlbumsTable, Album> {
+  $$AlbumsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $GroupsTable _groupIdTable(_$AppDatabase db) =>
+      db.groups.createAlias('albums__group_id__groups__id');
+
+  $$GroupsTableProcessedTableManager get groupId {
+    final $_column = $_itemColumn<int>('group_id')!;
+
+    final manager = $$GroupsTableTableManager($_db, $_db.groups)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_groupIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$AlbumsTableFilterComposer
+    extends Composer<_$AppDatabase, $AlbumsTable> {
+  $$AlbumsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get releaseMonth => $composableBuilder(
+      column: $table.releaseMonth, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get trackCount => $composableBuilder(
+      column: $table.trackCount, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get avgQuality => $composableBuilder(
+      column: $table.avgQuality, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get popBoost => $composableBuilder(
+      column: $table.popBoost, builder: (column) => ColumnFilters(column));
+
+  $$GroupsTableFilterComposer get groupId {
+    final $$GroupsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.groupId,
+        referencedTable: $db.groups,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$GroupsTableFilterComposer(
+              $db: $db,
+              $table: $db.groups,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$AlbumsTableOrderingComposer
+    extends Composer<_$AppDatabase, $AlbumsTable> {
+  $$AlbumsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get releaseMonth => $composableBuilder(
+      column: $table.releaseMonth,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get trackCount => $composableBuilder(
+      column: $table.trackCount, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get avgQuality => $composableBuilder(
+      column: $table.avgQuality, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get popBoost => $composableBuilder(
+      column: $table.popBoost, builder: (column) => ColumnOrderings(column));
+
+  $$GroupsTableOrderingComposer get groupId {
+    final $$GroupsTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.groupId,
+        referencedTable: $db.groups,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$GroupsTableOrderingComposer(
+              $db: $db,
+              $table: $db.groups,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$AlbumsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AlbumsTable> {
+  $$AlbumsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<int> get releaseMonth => $composableBuilder(
+      column: $table.releaseMonth, builder: (column) => column);
+
+  GeneratedColumn<int> get trackCount => $composableBuilder(
+      column: $table.trackCount, builder: (column) => column);
+
+  GeneratedColumn<int> get avgQuality => $composableBuilder(
+      column: $table.avgQuality, builder: (column) => column);
+
+  GeneratedColumn<int> get popBoost =>
+      $composableBuilder(column: $table.popBoost, builder: (column) => column);
+
+  $$GroupsTableAnnotationComposer get groupId {
+    final $$GroupsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.groupId,
+        referencedTable: $db.groups,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$GroupsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.groups,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$AlbumsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $AlbumsTable,
+    Album,
+    $$AlbumsTableFilterComposer,
+    $$AlbumsTableOrderingComposer,
+    $$AlbumsTableAnnotationComposer,
+    $$AlbumsTableCreateCompanionBuilder,
+    $$AlbumsTableUpdateCompanionBuilder,
+    (Album, $$AlbumsTableReferences),
+    Album,
+    PrefetchHooks Function({bool groupId})> {
+  $$AlbumsTableTableManager(_$AppDatabase db, $AlbumsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AlbumsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AlbumsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AlbumsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> groupId = const Value.absent(),
+            Value<String> title = const Value.absent(),
+            Value<int> releaseMonth = const Value.absent(),
+            Value<int> trackCount = const Value.absent(),
+            Value<int> avgQuality = const Value.absent(),
+            Value<int> popBoost = const Value.absent(),
+          }) =>
+              AlbumsCompanion(
+            id: id,
+            groupId: groupId,
+            title: title,
+            releaseMonth: releaseMonth,
+            trackCount: trackCount,
+            avgQuality: avgQuality,
+            popBoost: popBoost,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int groupId,
+            required String title,
+            required int releaseMonth,
+            required int trackCount,
+            required int avgQuality,
+            Value<int> popBoost = const Value.absent(),
+          }) =>
+              AlbumsCompanion.insert(
+            id: id,
+            groupId: groupId,
+            title: title,
+            releaseMonth: releaseMonth,
+            trackCount: trackCount,
+            avgQuality: avgQuality,
+            popBoost: popBoost,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) =>
+                  (e.readTable(table), $$AlbumsTableReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: ({groupId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (groupId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.groupId,
+                    referencedTable: $$AlbumsTableReferences._groupIdTable(db),
+                    referencedColumn:
+                        $$AlbumsTableReferences._groupIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$AlbumsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $AlbumsTable,
+    Album,
+    $$AlbumsTableFilterComposer,
+    $$AlbumsTableOrderingComposer,
+    $$AlbumsTableAnnotationComposer,
+    $$AlbumsTableCreateCompanionBuilder,
+    $$AlbumsTableUpdateCompanionBuilder,
+    (Album, $$AlbumsTableReferences),
+    Album,
     PrefetchHooks Function({bool groupId})>;
 typedef $$CardPacksTableCreateCompanionBuilder = CardPacksCompanion Function({
   Value<int> id,
@@ -17776,6 +18927,8 @@ class $AppDatabaseManager {
       $$GroupMembersTableTableManager(_db, _db.groupMembers);
   $$SongsTableTableManager get songs =>
       $$SongsTableTableManager(_db, _db.songs);
+  $$AlbumsTableTableManager get albums =>
+      $$AlbumsTableTableManager(_db, _db.albums);
   $$CardPacksTableTableManager get cardPacks =>
       $$CardPacksTableTableManager(_db, _db.cardPacks);
   $$PackPoolItemsTableTableManager get packPoolItems =>

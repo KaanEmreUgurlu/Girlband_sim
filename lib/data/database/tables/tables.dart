@@ -105,12 +105,16 @@ class GeneratedCharacters extends Table {
 class PlayerCareers extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get careerNumber => integer()();
+  TextColumn get agencyName => text().withDefault(const Constant('Yıldız Ajans'))();
+  // Oyun aşaması: recruiting (50→20 seçim) | elimination (20→6 eleme) | debuted
+  TextColumn get phase => text().withDefault(const Constant('recruiting'))();
   DateTimeColumn get startedAt => dateTime()();
   IntColumn get currentWeek => integer().withDefault(const Constant(1))(); // 1..4
   IntColumn get currentMonth => integer().withDefault(const Constant(1))();
   IntColumn get currentYear => integer().withDefault(const Constant(1))();
   TextColumn get status => text().withDefault(const Constant('active'))();
   IntColumn get finalScore => integer().nullable()();
+  IntColumn get awardsWon => integer().withDefault(const Constant(0))();
   TextColumn get legacyBonusApplied => text().nullable()();
 }
 
@@ -132,6 +136,9 @@ class CareerHistories extends Table {
   IntColumn get finalPopularity => integer().nullable()();
   IntColumn get monthsPlayed => integer().nullable()();
   IntColumn get peakChartPosition => integer().nullable()();
+  IntColumn get finalScore => integer().nullable()();
+  IntColumn get awardsWon => integer().withDefault(const Constant(0))();
+  TextColumn get agencyName => text().nullable()();
   TextColumn get unlockedLegacyBonus => text().nullable()();
 
   @override
@@ -228,6 +235,18 @@ class Songs extends Table {
   IntColumn get totalStreams => integer().withDefault(const Constant(0))();
   // Seçilen söz profilinin adı — chart drift hızını belirler
   TextColumn get lyricProfile => text().nullable()();
+  // Bir albüme dahil edildiyse o albümün id'si (yoksa null = single)
+  IntColumn get albumId => integer().nullable()();
+}
+
+class Albums extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get groupId => integer().references(Groups, #id)();
+  TextColumn get title => text()();
+  IntColumn get releaseMonth => integer()(); // mutlak ay
+  IntColumn get trackCount => integer()();
+  IntColumn get avgQuality => integer()();
+  IntColumn get popBoost => integer().withDefault(const Constant(0))();
 }
 
 // ============================================

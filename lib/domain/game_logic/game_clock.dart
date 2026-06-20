@@ -37,7 +37,14 @@ class GameClock {
     _events = EventEngine(db);
   }
 
-  Future<int> startNewCareer() async {
+  Future<int> startNewCareer({String agencyName = 'Yıldız Ajans'}) async {
+    // Aktif kariyer(ler)i önce arşivle, sonra kapat
+    final actives = await (db.select(db.playerCareers)
+          ..where((t) => t.status.equals('active')))
+        .get();
+    for (final a in actives) {
+      await _group.archiveCareer(a.id);
+    }
     await (db.update(db.playerCareers)..where((t) => t.status.equals('active')))
         .write(const PlayerCareersCompanion(status: Value('ended')));
 
@@ -47,9 +54,12 @@ class GameClock {
         .getSingleOrNull();
     final int nextNumber = (lastCareer?.careerNumber ?? 0) + 1;
 
+    final cleanName =
+        agencyName.trim().isEmpty ? 'Yıldız Ajans' : agencyName.trim();
     final newCareerId = await db.into(db.playerCareers).insert(
           PlayerCareersCompanion.insert(
             careerNumber: nextNumber,
+            agencyName: Value(cleanName),
             startedAt: DateTime.now(),
             status: const Value('active'),
           ),
@@ -120,6 +130,14 @@ class GameClock {
             await _songs.computeMonthlySongPopBonus(currentCareer.id);
         await _group.advanceGroupTrajectory(currentCareer.id, nextMonth,
             songBonus: songBonus);
+
+        // Yıl sonu (yeni yıla geçildi) → ödül töreni
+        if (nextMonth == 1) {
+          final award =
+              await _group.runYearEndAwards(currentCareer.id, nextMonth, nextYear);
+          report.awardWon = award.won;
+          report.awardTitle = award.title;
+        }
       }
     }
 
@@ -141,6 +159,13 @@ class GameClock {
             currentCareer.id, nextMonth);
         report.departedMembers = dep.departed;
         if (dep.disbanded) report.groupDisbanded = true;
+
+        // Skandal ısısı kritikse grup dağılır
+        if (!report.groupDisbanded) {
+          final scandalDead =
+              await _group.checkScandalCollapse(currentCareer.id, nextMonth);
+          if (scandalDead) report.groupDisbanded = true;
+        }
       }
     }
 

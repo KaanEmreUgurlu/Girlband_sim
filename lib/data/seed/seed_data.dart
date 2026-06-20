@@ -22,11 +22,12 @@ List<TagPoolCompanion> get startingTags => [
   const TagPoolCompanion(category: Value('special_trait'), value: Value('viral_potansiyel')),
 ];
 
+// Potansiyel dağılımı yukarı çekildi (daha az F'li aday).
 List<RarityTiersCompanion> get startingRarities => [
-  const RarityTiersCompanion(rarityName: Value('common'), statMin: Value(30), statMax: Value(55), poolWeight: Value(60.0)),
-  const RarityTiersCompanion(rarityName: Value('rare'), statMin: Value(50), statMax: Value(70), poolWeight: Value(29.0)),
-  const RarityTiersCompanion(rarityName: Value('epic'), statMin: Value(70), statMax: Value(85), poolWeight: Value(10.0)),
-  const RarityTiersCompanion(rarityName: Value('legendary'), statMin: Value(85), statMax: Value(99), poolWeight: Value(1.0)),
+  const RarityTiersCompanion(rarityName: Value('common'), statMin: Value(42), statMax: Value(62), poolWeight: Value(45.0)),
+  const RarityTiersCompanion(rarityName: Value('rare'), statMin: Value(58), statMax: Value(74), poolWeight: Value(35.0)),
+  const RarityTiersCompanion(rarityName: Value('epic'), statMin: Value(72), statMax: Value(87), poolWeight: Value(16.0)),
+  const RarityTiersCompanion(rarityName: Value('legendary'), statMin: Value(86), statMax: Value(99), poolWeight: Value(4.0)),
 ];
 
 // Arketipler artık birer Big5 profili üretir (character_generator'da haritalanır).

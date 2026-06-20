@@ -173,13 +173,15 @@ class TrainingManager {
     return report;
   }
 
-  /// Yayın geliri = taban + reyting bonusu (yüksek notlu stajyer) + ŞÖHRET bonusu.
-  /// Şirketteki popüler idoller reytingi yükseltir → popüler aday almak kârlıdır.
+  /// Yayın geliri (DEBÜT ÖNCESİ) — mütevazı ve SABİT banda çekildi.
+  /// Bilinçli olarak tüm koçları karşılamaz → koç seçimi stratejik bir karar.
+  /// Şöhret artık pre-debüt parayı KATLAMAZ (snowball kaldırıldı); şöhret
+  /// post-debüt takipçi/star power olarak işe yarar.
   Future<int> _computeBroadcastIncome(int careerId) async {
-    const int baseBroadcast = 600;
-    const int perHighGrade = 70;
-    const int ratingsCap = 2000;
-    const int highGradeThreshold = 75; // auditionScore eşiği
+    const int baseBroadcast = 800;
+    const int perHighGrade = 35;
+    const int ratingsCap = 700; // reyting bonusu tavanı düşük
+    const int highGradeThreshold = 78; // auditionScore eşiği
 
     final highGrade = await (db.select(db.generatedCharacters)
           ..where((t) =>
@@ -190,23 +192,7 @@ class TrainingManager {
     int bonus = highGrade.length * perHighGrade;
     if (bonus > ratingsCap) bonus = ratingsCap;
 
-    // ŞÖHRET bonusu: şirkete alınmış idollerin toplam şöhreti reytinge döner
-    final hired = await (db.select(db.playerIdols).join([
-      innerJoin(db.generatedCharacters,
-          db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
-    ])
-          ..where(db.playerIdols.careerId.equals(careerId) &
-              db.playerIdols.status.equals('active')))
-        .get();
-    int fameBonus = 0;
-    for (final row in hired) {
-      final ch = row.readTable(db.generatedCharacters);
-      final idol = row.readTable(db.playerIdols);
-      fameBonus += ((ch.startingFame + idol.popularityBonus) * 6);
-    }
-    if (fameBonus > 3000) fameBonus = 3000;
-
-    return baseBroadcast + bonus + fameBonus;
+    return baseBroadcast + bonus; // ~800..1500₺/ay
   }
 
   /// Yorgunluk ve nevrotikliğe göre yeni ruh hali (0..100).
@@ -301,4 +287,7 @@ class TrainingReport {
   List<String> eventHeadlines = [];
   int pendingDecisions = 0;
   List<String> departedMembers = [];
+  // Yıl sonu ödülü
+  bool awardWon = false;
+  String awardTitle = '';
 }

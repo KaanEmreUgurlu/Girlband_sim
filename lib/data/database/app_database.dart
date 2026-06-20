@@ -24,6 +24,7 @@ part 'app_database.g.dart';
   Groups,
   GroupMembers,
   Songs,
+  Albums,
   CardPacks,
   PackPoolItems,
   Coaches,
@@ -57,13 +58,35 @@ class AppDatabase extends _$AppDatabase {
       },
     );
   }
+
+  /// Tüm oyun verisini siler (kariyerler, idoller, gruplar...). Tohum havuzları
+  /// (isim/rarity/koç şablonu/rakip vb.) korunur. Ayarlardaki "sıfırla" kullanır.
+  Future<void> resetAllData() async {
+    await batch((b) {
+      b.deleteWhere(eventAffectedIdols, (_) => const Constant(true));
+      b.deleteWhere(events, (_) => const Constant(true));
+      b.deleteWhere(songs, (_) => const Constant(true));
+      b.deleteWhere(albums, (_) => const Constant(true));
+      b.deleteWhere(groupMembers, (_) => const Constant(true));
+      b.deleteWhere(chemistryRelations, (_) => const Constant(true));
+      b.deleteWhere(monthlyStats, (_) => const Constant(true));
+      b.deleteWhere(groups, (_) => const Constant(true));
+      b.deleteWhere(packPoolItems, (_) => const Constant(true));
+      b.deleteWhere(playerIdols, (_) => const Constant(true));
+      b.deleteWhere(generatedCharacters, (_) => const Constant(true));
+      b.deleteWhere(coaches, (_) => const Constant(true));
+      b.deleteWhere(currencyWallets, (_) => const Constant(true));
+      b.deleteWhere(careerHistories, (_) => const Constant(true));
+      b.deleteWhere(playerCareers, (_) => const Constant(true));
+    });
+  }
 }
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dbFolder = await getApplicationDocumentsDirectory();
     // Şema değişti (cohortMonth eklendi) → temiz başlasın diye dosya adı v4.
-    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v12.sqlite'));
+    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v15.sqlite'));
     return NativeDatabase.createInBackground(file);
   });
 }

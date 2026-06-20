@@ -2,6 +2,7 @@
 import 'dart:math';
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
+import 'group_manager.dart';
 
 // ─── Etki paketi ──────────────────────────────────────────────────────────────
 /// Bir olay/seçim sonucunda uygulanacak toplu değişiklikler.
@@ -109,6 +110,42 @@ class EventEngine {
   EventTemplate? templateFor(String key) => _byKey[key];
   List<EventChoice> choicesFor(String key) => _byKey[key]?.choices ?? const [];
 
+  /// Bir olayın hedef üyesinin adı (varsa). UI seçim metinlerinde {name} için.
+  Future<String?> affectedMemberName(int eventId) async {
+    final aff = await (db.select(db.eventAffectedIdols)
+          ..where((t) => t.eventId.equals(eventId))
+          ..limit(1))
+        .getSingleOrNull();
+    if (aff == null) return null;
+    final row = await (db.select(db.playerIdols).join([
+      innerJoin(db.generatedCharacters,
+          db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+    ])
+          ..where(db.playerIdols.id.equals(aff.idolId)))
+        .getSingleOrNull();
+    return row?.readTable(db.generatedCharacters).name;
+  }
+
+  /// {name}/{rival} yer tutucularını seçim metninde çözer.
+  static String renderChoiceText(String text, String? name) {
+    var out = name == null ? text : text.replaceAll('{name}', name);
+    return out.replaceAll('{rival}', 'rakip');
+  }
+
+  /// UI için: seçimleri hedef üyenin adıyla render ederek döndürür.
+  Future<List<EventChoice>> renderedChoicesForEvent(Event ev) async {
+    final base = choicesFor(ev.eventType);
+    if (base.isEmpty) return base;
+    final name = await affectedMemberName(ev.id);
+    return base
+        .map((c) => EventChoice(
+              renderChoiceText(c.label, name),
+              renderChoiceText(c.outcome, name),
+              c.effect,
+            ))
+        .toList();
+  }
+
   // ── Haftalık olay üretimi ────────────────────────────────────────────────────
   /// Her hafta çağrılır. [isNewMonth] true ise skandal söner + haber yazılır.
   Future<({List<String> headlines, int pending})> generateWeeklyEvents(
@@ -138,13 +175,19 @@ class EventEngine {
     // Bağlam
     final ctx = await _buildContext(careerId, group, month);
 
-    // 1) Karar gerektiren olay (haftalık ~%32 → ~1.3/ay)
-    if (pendingCount == 0 && _rng.nextDouble() < 0.32) {
-      final candidate = _pickDecisionEvent(ctx);
-      if (candidate != null) {
-        await _insertEvent(careerId, group.id, candidate, month,
-            resolved: false);
-        headlines.add('🔔 ${candidate.title}');
+    // 1) Karar olayı. Önce kritik çatışma krizi (öncelikli), yoksa genel olay.
+    if (pendingCount == 0) {
+      final crisisMade =
+          await _maybeGenerateConflictCrisis(careerId, group.id, month);
+      if (crisisMade) {
+        headlines.add('🔥 Grup içi kriz patladı!');
+      } else if (_rng.nextDouble() < 0.32) {
+        final candidate = _pickDecisionEvent(ctx);
+        if (candidate != null) {
+          await _insertEvent(careerId, group.id, candidate, month,
+              resolved: false);
+          headlines.add('🔔 ${candidate.title}');
+        }
       }
     }
 
@@ -190,6 +233,17 @@ class EventEngine {
         .getSingleOrNull();
     if (ev == null || ev.resolved) return;
 
+    // Çatışma krizi özel mantıkla çözülür (üye kovma vb.)
+    if (ev.eventType == 'conflict_crisis') {
+      await _resolveConflict(ev, choiceIndex);
+      return;
+    }
+    // Rakip düellosu: sonuç üyenin yeteneğine bağlı
+    if (ev.eventType == 'rival_battle') {
+      await _resolveBattle(ev, choiceIndex);
+      return;
+    }
+
     final choices = choicesFor(ev.eventType);
     if (choiceIndex < 0 || choiceIndex >= choices.length) return;
     final choice = choices[choiceIndex];
@@ -203,13 +257,256 @@ class EventEngine {
     await _applyEffect(ev.careerId, ev.groupId, choice.effect,
         targetIdolId: affected?.idolId);
 
+    final name = await affectedMemberName(eventId);
     await (db.update(db.events)..where((t) => t.id.equals(eventId))).write(
       EventsCompanion(
         resolved: const Value(true),
-        resolutionChoice: Value(choice.label),
-        resolutionOutcome: Value(choice.outcome),
+        resolutionChoice: Value(renderChoiceText(choice.label, name)),
+        resolutionOutcome: Value(renderChoiceText(choice.outcome, name)),
       ),
     );
+  }
+
+  // ── ÇATIŞMA KRİZİ (iki üye) ─────────────────────────────────────────────────
+
+  /// Kimyası kritik dibe vuran (< -55) bir çift varsa kriz olayı üretir.
+  Future<bool> _maybeGenerateConflictCrisis(
+      int careerId, int groupId, int month) async {
+    final rows = await (db.select(db.groupMembers).join([
+      innerJoin(
+          db.playerIdols, db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+      innerJoin(db.generatedCharacters,
+          db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+    ])
+          ..where(db.groupMembers.groupId.equals(groupId) &
+              db.groupMembers.leaveMonth.isNull()))
+        .get();
+    if (rows.length < 2) return false;
+
+    final idToName = <int, String>{};
+    final ids = <int>[];
+    for (final r in rows) {
+      final idol = r.readTable(db.playerIdols);
+      final ch = r.readTable(db.generatedCharacters);
+      idToName[idol.id] = ch.name;
+      ids.add(idol.id);
+    }
+
+    final rels = await (db.select(db.chemistryRelations)
+          ..where((t) => t.idolAId.isIn(ids) & t.idolBId.isIn(ids)))
+        .get();
+    ChemistryRelation? worst;
+    for (final r in rels) {
+      if (r.chemistryScore < -55) {
+        if (worst == null || r.chemistryScore < worst.chemistryScore) worst = r;
+      }
+    }
+    if (worst == null) return false;
+
+    // %70 ihtimalle kriz patlar
+    if (_rng.nextDouble() > 0.70) return false;
+
+    final name1 = idToName[worst.idolAId] ?? 'Üye';
+    final name2 = idToName[worst.idolBId] ?? 'Üye';
+    final tmpl = _byKey['conflict_crisis']!;
+
+    final eventId = await db.into(db.events).insert(EventsCompanion.insert(
+          careerId: careerId,
+          groupId: Value(groupId),
+          eventType: 'conflict_crisis',
+          category: const Value('intra_group'),
+          title: tmpl.title.replaceAll('{name1}', name1).replaceAll('{name2}', name2),
+          description: Value(tmpl.description
+              .replaceAll('{name1}', name1)
+              .replaceAll('{name2}', name2)),
+          monthOccurred: month,
+          requiresDecision: const Value(true),
+          resolved: const Value(false),
+        ));
+    // İki üyeyi de bağla
+    await db.into(db.eventAffectedIdols).insert(
+        EventAffectedIdolsCompanion.insert(
+            eventId: eventId, idolId: worst.idolAId));
+    await db.into(db.eventAffectedIdols).insert(
+        EventAffectedIdolsCompanion.insert(
+            eventId: eventId, idolId: worst.idolBId));
+    return true;
+  }
+
+  Future<void> _resolveConflict(Event ev, int idx) async {
+    final affected = await (db.select(db.eventAffectedIdols)
+          ..where((t) => t.eventId.equals(ev.id)))
+        .get();
+    if (affected.length < 2 || ev.groupId == null) {
+      await (db.update(db.events)..where((t) => t.id.equals(ev.id)))
+          .write(const EventsCompanion(resolved: Value(true)));
+      return;
+    }
+    final aId = affected[0].idolId;
+    final bId = affected[1].idolId;
+
+    String label;
+    String outcome;
+
+    switch (idx) {
+      case 0: // Arabuluculuk yap (-1500₺)
+        label = 'Arabuluculuk yap';
+        await _applyEffect(ev.careerId, ev.groupId, const EventEffect(money: -1500));
+        if (_rng.nextDouble() < 0.65) {
+          await _adjustPairChem(aId, bId, 45);
+          await _adjustMoodPair(aId, bId, 6);
+          outcome = 'Arabuluculuk işe yaradı! Taraflar barıştı, gerginlik çözüldü.';
+        } else {
+          await _adjustPairChem(aId, bId, 12);
+          outcome = 'Görüşme kısmen yardımcı oldu ama tam barış sağlanamadı.';
+        }
+        break;
+      case 1: // Sıkı disiplin uygula
+        label = 'Sıkı disiplin uygula';
+        await _adjustPairChem(aId, bId, 20);
+        await _applyEffect(ev.careerId, ev.groupId,
+            const EventEffect(moodAll: -5, loyaltyAll: -3));
+        outcome = 'İkisini de hizaya çektin; gerginlik azaldı ama moraller düştü.';
+        break;
+      case 2: // Zayıf üyeyi gruptan çıkar
+        label = 'Zayıf üyeyi gruptan çıkar';
+        final weaker = await _weakerOf(aId, bId);
+        final gm = GroupManager(db);
+        final res = await gm.removeMember(
+            ev.careerId, ev.groupId!, weaker, ev.monthOccurred,
+            reason: 'Grup içi çatışmayı çözmek için kadrodan çıkarıldı.');
+        outcome = res.disbanded
+            ? '${res.name} çıkarıldı ama üye sayısı yetersiz kaldı — grup dağıldı!'
+            : '${res.name} gruptan çıkarıldı, çatışma sona erdi.';
+        break;
+      default: // Görmezden gel
+        label = 'Görmezden gel';
+        await _adjustPairChem(aId, bId, -8);
+        await _applyEffect(
+            ev.careerId, ev.groupId, const EventEffect(loyaltyAll: -4));
+        outcome =
+            'Sorunu görmezden geldin; gerginlik sürüyor ve sadakat aşınıyor.';
+        break;
+    }
+
+    await (db.update(db.events)..where((t) => t.id.equals(ev.id))).write(
+      EventsCompanion(
+        resolved: const Value(true),
+        resolutionChoice: Value(label),
+        resolutionOutcome: Value(outcome),
+      ),
+    );
+  }
+
+  /// Rakip düellosu: kabul edilirse üyenin en güçlü efektif yeteneği rakibin
+  /// rastgele gücüne karşı yarışır.
+  Future<void> _resolveBattle(Event ev, int idx) async {
+    final affected = await (db.select(db.eventAffectedIdols)
+          ..where((t) => t.eventId.equals(ev.id))
+          ..limit(1))
+        .getSingleOrNull();
+
+    String label;
+    String outcome;
+
+    if (idx == 1 || affected == null) {
+      // Reddet
+      label = 'Reddet (güvenli)';
+      await _applyEffect(
+          ev.careerId, ev.groupId, const EventEffect(followers: -2000, reputation: 1));
+      outcome = 'Düelloya girilmedi; bazı fanlar hayal kırıklığına uğradı.';
+    } else {
+      label = 'Meydan okumayı kabul et';
+      final row = await (db.select(db.playerIdols).join([
+        innerJoin(db.generatedCharacters,
+            db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+      ])
+            ..where(db.playerIdols.id.equals(affected.idolId)))
+          .getSingleOrNull();
+      int ourSkill = 40;
+      if (row != null) {
+        final idol = row.readTable(db.playerIdols);
+        final ch = row.readTable(db.generatedCharacters);
+        final v = ch.vocalSkill + idol.vocalBonus;
+        final d = ch.danceSkill + idol.danceBonus;
+        final r = ch.rapSkill + idol.rapBonus;
+        ourSkill = [v, d, r].reduce((a, b) => a > b ? a : b);
+      }
+      final rivalSkill = 55 + _rng.nextInt(36); // 55..90 (rakip güçlü)
+      if (ourSkill >= rivalSkill) {
+        await _applyEffect(
+            ev.careerId,
+            ev.groupId,
+            const EventEffect(
+                popularity: 130000,
+                followers: 35000,
+                reputation: 6,
+                moodTarget: 10),
+            targetIdolId: affected.idolId);
+        outcome =
+            'ZAFER! Üyen ($ourSkill) rakibi ($rivalSkill) ezdi geçti. Büyük çıkış!';
+      } else {
+        await _applyEffect(
+            ev.careerId,
+            ev.groupId,
+            const EventEffect(
+                reputation: -5,
+                scandalHeat: 8,
+                followers: 4000,
+                moodTarget: -8),
+            targetIdolId: affected.idolId);
+        outcome =
+            'Mağlubiyet. Üyen ($ourSkill) rakibe ($rivalSkill) yenildi; prestij sarsıldı.';
+      }
+    }
+
+    await (db.update(db.events)..where((t) => t.id.equals(ev.id))).write(
+      EventsCompanion(
+        resolved: const Value(true),
+        resolutionChoice: Value(label),
+        resolutionOutcome: Value(outcome),
+      ),
+    );
+  }
+
+  Future<void> _adjustPairChem(int a, int b, int delta) async {
+    final lo = a < b ? a : b;
+    final hi = a < b ? b : a;
+    final rel = await (db.select(db.chemistryRelations)
+          ..where((t) => t.idolAId.equals(lo) & t.idolBId.equals(hi))
+          ..limit(1))
+        .getSingleOrNull();
+    if (rel == null) return;
+    await (db.update(db.chemistryRelations)..where((t) => t.id.equals(rel.id)))
+        .write(ChemistryRelationsCompanion(
+            chemistryScore: Value((rel.chemistryScore + delta).clamp(-100, 100))));
+  }
+
+  Future<void> _adjustMoodPair(int a, int b, int delta) async {
+    for (final id in [a, b]) {
+      final idol = await (db.select(db.playerIdols)..where((t) => t.id.equals(id)))
+          .getSingleOrNull();
+      if (idol == null) continue;
+      await (db.update(db.playerIdols)..where((t) => t.id.equals(id))).write(
+          PlayerIdolsCompanion(mood: Value((idol.mood + delta).clamp(0, 100))));
+    }
+  }
+
+  /// Şöhret+sadakat toplamı düşük olan üyeyi döndürür (kovulacak olan).
+  Future<int> _weakerOf(int a, int b) async {
+    Future<int> score(int id) async {
+      final row = await (db.select(db.playerIdols).join([
+        innerJoin(db.generatedCharacters,
+            db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+      ])
+            ..where(db.playerIdols.id.equals(id)))
+          .getSingleOrNull();
+      if (row == null) return 0;
+      final idol = row.readTable(db.playerIdols);
+      final ch = row.readTable(db.generatedCharacters);
+      return ch.startingFame + idol.popularityBonus + idol.loyalty;
+    }
+    return (await score(a)) <= (await score(b)) ? a : b;
   }
 
   // ── Etki uygulama ───────────────────────────────────────────────────────────
@@ -320,6 +617,13 @@ class EventEngine {
   String _render(String text, String? name) =>
       name == null ? text : text.replaceAll('{name}', name);
 
+  // Rakip grubun üye isimleri (dalaşma olayları için)
+  static const List<String> rivalMemberNames = [
+    'Selin', 'Derin', 'Yağmur', 'Buse', 'Melis'
+  ];
+  String _randomRivalMember() =>
+      rivalMemberNames[_rng.nextInt(rivalMemberNames.length)];
+
   // ── Bağlam + seçim ──────────────────────────────────────────────────────────
   Future<_EventContext> _buildContext(
       int careerId, Group? group, int month) async {
@@ -416,6 +720,10 @@ class EventEngine {
       'scandal_major': ctx.avgNeuroticism > 55 ? 1.6 : 0.7,
       'scandal_contract_leak': ctx.scandalHeat > 25 ? 1.4 : 0.5,
       'scandal_member_meltdown': ctx.avgNeuroticism > 60 || ctx.avgMood < 50 ? 1.7 : 0.4,
+      // RAKİP ÜYELERİYLE BİREYSEL DALAŞMALAR (Cluster ④)
+      'rival_member_shade': 1.2,
+      'rival_member_dating': ctx.avgExtraversion > 50 ? 1.1 : 0.6,
+      'rival_battle': 1.0,
     };
     // Big5'e bağlı grup içi olaylar
     weights['intra_conflict'] = ctx.avgAgreeableness < 45 || ctx.chemAvg < 0 ? 1.8 : 0.6;
@@ -505,13 +813,22 @@ class EventEngine {
       name = picked?.name;
     }
 
+    // {rival} geçiyorsa rastgele rakip üye adı yerleştir
+    String render(String s) {
+      var out = _render(s, name);
+      if (out.contains('{rival}')) {
+        out = out.replaceAll('{rival}', _randomRivalMember());
+      }
+      return out;
+    }
+
     final eventId = await db.into(db.events).insert(EventsCompanion.insert(
           careerId: careerId,
           groupId: Value(groupId),
           eventType: t.key,
           category: Value(t.category),
-          title: _render(t.title, name),
-          description: Value(_render(t.description, name)),
+          title: render(t.title),
+          description: Value(render(t.description)),
           monthOccurred: month,
           requiresDecision: Value(t.requiresDecision),
           resolved: Value(resolved),
@@ -862,6 +1179,84 @@ class EventEngine {
             'Atışma viral oldu ama çirkinleşti; {name} yıprandı.',
             EventEffect(
                 followers: 22000, scandalHeat: 15, reputation: -4, moodTarget: -5)),
+      ],
+    ),
+
+    // ─── RAKİP ÜYELERİYLE BİREYSEL DALAŞMALAR (Cluster ④) ─────────────────────
+    EventTemplate(
+      key: 'rival_member_shade',
+      category: 'rival',
+      title: 'Rakipten {name}\'e Laf: {rival}',
+      description:
+          'Rakip grubun üyesi {rival}, bir yayında {name}\'i küçümseyen sözler söyledi. Fanlar tepkinizi bekliyor.',
+      targeted: true,
+      choices: [
+        EventChoice('{name} sahnede rövanşı alsın',
+            '{name} sahnede rakibe fark attı; fanlar çıldırdı.',
+            EventEffect(popularity: 55000, followers: 16000, moodTarget: 6)),
+        EventChoice('Sınıf farkı koy, görmezden gel',
+            'Olgun duruşunuz itibar kazandırdı.',
+            EventEffect(reputation: 6, popularity: 10000)),
+        EventChoice('Sosyal medyada it dalaşı',
+            'Atışma viral oldu ama çirkinleşti; {name} yıprandı.',
+            EventEffect(
+                followers: 24000, scandalHeat: 16, reputation: -5, moodTarget: -6)),
+      ],
+    ),
+    EventTemplate(
+      key: 'rival_member_dating',
+      category: 'rival',
+      title: 'Yasak Aşk: {name} & {rival}',
+      description:
+          '{name} ile rakip gruptan {rival}\'in gizlice görüştüğü iddia ediliyor. İki hayran kitlesi de karıştı.',
+      targeted: true,
+      choices: [
+        EventChoice('İlişkiyi sahiplen',
+            'Romantik hikâye gündem oldu; ilgi patladı ama riskli.',
+            EventEffect(
+                followers: 26000, popularity: 30000, scandalHeat: 18, moodTarget: 4)),
+        EventChoice('Kesin dille yalanla',
+            'Şirket açıklaması konuyu kapattı.',
+            EventEffect(scandalHeat: -8, reputation: 2, followers: -3000)),
+      ],
+    ),
+    EventTemplate(
+      key: 'rival_battle',
+      category: 'rival',
+      title: 'Düello Daveti: {rival} → {name}',
+      description:
+          'Rakip üye {rival}, {name}\'i canlı bir yetenek düellosuna çağırdı. Kazanırsanız büyük çıkış; kaybederseniz prestij kaybı. (Sonuç {name}\'in en güçlü yeteneğine bağlı.)',
+      targeted: true,
+      choices: [
+        EventChoice('Meydan okumayı kabul et', 'Düello sahnede gerçekleşti...',
+            EventEffect()),
+        EventChoice('Reddet (güvenli)',
+            '{name} düelloya girmedi; bazı fanlar hayal kırıklığına uğradı.',
+            EventEffect()),
+      ],
+    ),
+
+    // ─── ÇATIŞMA KRİZİ (özel üretim/çözüm; _resolveConflict işler) ────────────
+    EventTemplate(
+      key: 'conflict_crisis',
+      category: 'intra_group',
+      title: '🔥 {name1} ve {name2} Çatışıyor',
+      description:
+          '{name1} ile {name2} arasındaki gerginlik dayanılmaz hale geldi. '
+          'Diğer üyeler de huzursuz. Bir karar vermelisin.',
+      choices: [
+        EventChoice('Arabuluculuk yap (-1500₺)',
+            'Profesyonel destekle taraflar masaya oturur (≈%65 başarı).',
+            EventEffect(money: -1500)),
+        EventChoice('Sıkı disiplin uygula',
+            'İkisini hizaya çekersin; gerginlik azalır ama moraller düşer.',
+            EventEffect(moodAll: -5, loyaltyAll: -3)),
+        EventChoice('Zayıf üyeyi gruptan çıkar',
+            'Sorunu kökten çözersin ama bir üyeyi kaybedersin (3 altına düşerse grup dağılır).',
+            EventEffect()),
+        EventChoice('Görmezden gel',
+            'Sorun çözülmez; gerginlik ve sadakat kaybı sürer.',
+            EventEffect(loyaltyAll: -4)),
       ],
     ),
 

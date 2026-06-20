@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart';
 import '../../data/database/app_database.dart';
+import 'group_manager.dart';
 
 // ─── Seçim modelleri ──────────────────────────────────────────────────────────
 
@@ -54,12 +55,14 @@ class SongReleaseResult {
   final bool scandalTriggered;
   final String? scandalDesc;
   final int finalQuality;
+  final bool flopped; // kalite çok düşük → listeye giremedi, gelir yok
 
   const SongReleaseResult({
     required this.song,
     required this.scandalTriggered,
     this.scandalDesc,
     required this.finalQuality,
+    this.flopped = false,
   });
 }
 
@@ -464,7 +467,11 @@ class SongManager {
             variance)
         .round()
         .clamp(1, 100);
-    final startPos = (101 - rawQ).clamp(1, 70);
+
+    // KÖTÜ ŞARKI FLOP EDER: kalite < 35 → listeye giremez (gelir/ivme yok).
+    const flopThreshold = 35;
+    final bool flops = rawQ < flopThreshold;
+    final int? startPos = flops ? null : (101 - rawQ).clamp(1, 70);
 
     final id = await db.into(db.songs).insert(SongsCompanion.insert(
           groupId: groupId,
@@ -477,11 +484,13 @@ class SongManager {
           lyricProfile: Value(lyricOption.profile),
         ));
 
-    // Çıkış ivmeleri (DENGELENDI — eskisinden çok daha yumuşak)
+    // Çıkış ivmeleri — flop ise SIFIR
     final mvMult = hasMusicVideo ? 1.6 : 1.0;
-    final popBoost = (rawQ * 500 * mvMult).round();
-    final followerGain =
-        (rawQ * 180 * (0.7 + big5.extraversion / 150.0) * mvMult).round();
+    final factor = await GroupManager(db).currentPopGainFactor(careerId);
+    final popBoost = flops ? 0 : (rawQ * 500 * mvMult * factor).round();
+    final followerGain = flops
+        ? 0
+        : (rawQ * 180 * (0.7 + big5.extraversion / 150.0) * mvMult).round();
     final g = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))
         .getSingleOrNull();
     if (g != null) {
@@ -530,6 +539,7 @@ class SongManager {
       song: song,
       scandalTriggered: scandal,
       scandalDesc: scandalDesc,
+      flopped: flops,
       finalQuality: rawQ,
     );
   }
@@ -667,34 +677,12 @@ class SongManager {
   ];
 
   /// [seedKey] mutlak hafta → grafik her hafta yenilenir (rotasyon).
+  /// [absMonth] mutlak ay → rakip popülaritesi (büyüyen hedef).
   Future<List<ChartEntry>> generateChartEntries(
-      int careerId, int currentMonth, int seedKey) async {
-    final rival = await (db.select(db.rivals)..limit(1)).getSingleOrNull();
-    final rivalName = rival?.rivalName ?? 'Manifesto';
-    int rivalPop = 1800000;
-    if (rival != null) {
-      final stones = await (db.select(db.rivalMilestones)
-            ..where((t) => t.rivalId.equals(rival.id))
-            ..orderBy([(t) => OrderingTerm(expression: t.month)]))
-          .get();
-      if (stones.isNotEmpty) {
-        if (currentMonth <= stones.first.month) {
-          rivalPop = stones.first.popularityValue;
-        } else if (currentMonth >= stones.last.month) {
-          rivalPop = stones.last.popularityValue;
-        } else {
-          for (int i = 0; i < stones.length - 1; i++) {
-            final a = stones[i], b = stones[i + 1];
-            if (currentMonth >= a.month && currentMonth <= b.month) {
-              final t = (currentMonth - a.month) / (b.month - a.month);
-              rivalPop = a.popularityValue +
-                  ((b.popularityValue - a.popularityValue) * t).round();
-              break;
-            }
-          }
-        }
-      }
-    }
+      int careerId, int absMonth, int seedKey) async {
+    final rivalStatus = await GroupManager(db).rivalStatusAt(absMonth);
+    final rivalName = rivalStatus.name;
+    final rivalPop = rivalStatus.popularity;
 
     final rBase =
         (rivalPop > 2200000) ? 1 : (rivalPop > 2000000) ? 2 : 4;
