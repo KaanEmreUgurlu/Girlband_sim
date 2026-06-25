@@ -1,4 +1,5 @@
 // Öğrenci No: 202313171033
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
@@ -12,7 +13,11 @@ import 'domain/game_logic/event_engine.dart';
 import 'domain/game_logic/pr_manager.dart';
 import 'domain/game_logic/concert_manager.dart';
 import 'domain/game_logic/album_manager.dart';
+import 'domain/game_logic/achievement_manager.dart';
+import 'domain/game_logic/training_manager.dart';
 import 'domain/game_logic/game_clock.dart';
+import 'theme/app_theme.dart';
+import 'theme/widgets.dart';
 
 // --- ELEME AKIŞI ---
 // 50 adaydan 20 zorunlu seçim → her ay max 2 eleme → 6 kişide grup kurulur.
@@ -23,6 +28,10 @@ const int kElimPerMonth = 2;
 // Bu ay kaç idol elendi (ay başında sıfırlanır)
 final eliminatedThisMonthProvider =
     StateProvider.autoDispose<int>((ref) => 0);
+
+// PR haftalık limit: her hafta en fazla 2 PR aksiyonu (hafta başında sıfırlanır)
+const int kPrPerWeek = 2;
+final prUsedThisWeekProvider = StateProvider<int>((ref) => 0);
 
 // --- ŞARKI TÜRLERİ ---
 const List<String> kSongGenres = [
@@ -260,13 +269,14 @@ final benchIdolsProvider =
       .get();
   final inGroupIds = inGroup.map((m) => m.idolId).toSet();
 
-  // Şirketteki aktif idoller + karakterleri
+  // Yedek havuzu: elenen/yedeğe alınan idoller (reserve) + grupta olmayan aktifler
   final rows = await (db.select(db.playerIdols).join([
     drift.innerJoin(db.generatedCharacters,
         db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
   ])
         ..where(db.playerIdols.careerId.equals(career.id) &
-            db.playerIdols.status.equals('active')))
+            (db.playerIdols.status.equals('active') |
+                db.playerIdols.status.equals('reserve'))))
       .get();
 
   return rows
@@ -276,6 +286,112 @@ final benchIdolsProvider =
             'character': r.readTable(db.generatedCharacters),
           })
       .toList();
+});
+
+// ── Eleme aşaması: haftalık prova vitrini ──
+class PracticeShowcase {
+  final String songTitle;
+  final String skillLabel; // Vokal / Dans / Rap
+  final String bestName;
+  final String? bestImage;
+  final int bestScore;
+  final String worstName;
+  final String? worstImage;
+  final int worstScore;
+  const PracticeShowcase({
+    required this.songTitle,
+    required this.skillLabel,
+    required this.bestName,
+    required this.bestImage,
+    required this.bestScore,
+    required this.worstName,
+    required this.worstImage,
+    required this.worstScore,
+  });
+}
+
+const List<String> _practiceSongs = [
+  'Gece Yarısı', 'Kalp Atışı', 'Neon Rüya', 'Son Dans', 'Yıldız Tozu',
+  'Fırtına', 'İlk Aşk', 'Sahne Işıkları', 'Geri Dönüş', 'Cesaret',
+];
+
+/// Eleme aşamasında aktif stajyerleri rastgele bir şarkı/yetenekte değerlendirir.
+Future<PracticeShowcase?> computePracticeShowcase(
+    AppDatabase db, int careerId, Random rng) async {
+  final rows = await (db.select(db.playerIdols).join([
+    drift.innerJoin(db.generatedCharacters,
+        db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+  ])
+        ..where(db.playerIdols.careerId.equals(careerId) &
+            db.playerIdols.status.equals('active')))
+      .get();
+  if (rows.length < 2) return null;
+
+  final skill = rng.nextInt(3); // 0=vokal,1=dans,2=rap
+  final skillLabel = ['Vokal', 'Dans', 'Rap'][skill];
+  final song = _practiceSongs[rng.nextInt(_practiceSongs.length)];
+
+  ({String name, String? img, int score})? best;
+  ({String name, String? img, int score})? worst;
+  for (final r in rows) {
+    final ch = r.readTable(db.generatedCharacters);
+    final idol = r.readTable(db.playerIdols);
+    final base = switch (skill) {
+      0 => ch.vocalSkill + idol.vocalBonus,
+      1 => ch.danceSkill + idol.danceBonus,
+      _ => ch.rapSkill + idol.rapBonus,
+    };
+    final score = (base + rng.nextInt(11) - 2).clamp(0, 120);
+    final entry = (name: ch.name, img: ch.imagePath, score: score);
+    if (best == null || score > best.score) best = entry;
+    if (worst == null || score < worst.score) worst = entry;
+  }
+  if (best == null || worst == null || best.name == worst.name) return null;
+
+  return PracticeShowcase(
+    songTitle: song,
+    skillLabel: skillLabel,
+    bestName: best.name,
+    bestImage: best.img,
+    bestScore: best.score,
+    worstName: worst.name,
+    worstImage: worst.img,
+    worstScore: worst.score,
+  );
+}
+
+// ── Sosyal medya gönderileri (DB'de BİRİKİR, her hafta yeni eklenir) ──
+final socialPostsProvider =
+    FutureProvider.autoDispose<List<SocialPost>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final career = ref.watch(activeCareerProvider).value;
+  if (career == null) return [];
+  return (db.select(db.socialPosts)
+        ..where((t) => t.careerId.equals(career.id))
+        ..orderBy([(t) => drift.OrderingTerm.desc(t.absWeek), (t) => drift.OrderingTerm.desc(t.id)]))
+      .get();
+});
+
+// Açılan başarımlar (grup ekranı rozetleri)
+final achievementsProvider =
+    FutureProvider.autoDispose<List<Achievement>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final career = ref.watch(activeCareerProvider).value;
+  if (career == null) return [];
+  return AchievementManager(db).getForCareer(career.id);
+});
+
+// Kazanılan ödüller (kategori 'award' olaylar — yıllık + aylık garip ödüller)
+final awardsProvider =
+    FutureProvider.autoDispose<List<Event>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final career = ref.watch(activeCareerProvider).value;
+  if (career == null) return [];
+  return (db.select(db.events)
+        ..where((t) =>
+            t.careerId.equals(career.id) & t.category.equals('award'))
+        ..orderBy([(t) => drift.OrderingTerm.desc(t.id)]))
+      .get();
 });
 
 // Bekleyen karar olayları (sosyal sekmesi + appbar rozeti)
@@ -368,7 +484,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Girlband Sim',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.pink)),
+      theme: AppTheme.light,
       home: const RootScreen(),
     );
   }
@@ -416,9 +532,24 @@ String discTr(String d) {
   return (label: 'Düşman', color: Colors.red);
 }
 
-// Bir idolün diğer şirket üyeleriyle kimyasını yükler.
+// Bir idolün SADECE mevcut grup arkadaşlarıyla kimyasını yükler
+// (elenmiş/ayrılmış eski stajyerler gösterilmez).
 Future<List<({String name, int score})>> loadChemistryFor(
     AppDatabase db, int idolId) async {
+  // İdolün aktif grubundaki diğer üyelerin id'leri
+  final myIdol = await (db.select(db.playerIdols)
+        ..where((t) => t.id.equals(idolId)))
+      .getSingleOrNull();
+  if (myIdol == null) return [];
+  final g = await GroupManager(db).getActiveGroup(myIdol.careerId);
+  if (g == null) return [];
+  final gmRows = await (db.select(db.groupMembers)
+        ..where((t) => t.groupId.equals(g.id) & t.leaveMonth.isNull()))
+      .get();
+  final memberIds =
+      gmRows.map((m) => m.idolId).where((id) => id != idolId).toSet();
+  if (memberIds.isEmpty) return [];
+
   final rels = await (db.select(db.chemistryRelations)
         ..where((t) => t.idolAId.equals(idolId) | t.idolBId.equals(idolId)))
       .get();
@@ -426,6 +557,7 @@ Future<List<({String name, int score})>> loadChemistryFor(
   final out = <({String name, int score})>[];
   for (final r in rels) {
     final otherId = r.idolAId == idolId ? r.idolBId : r.idolAId;
+    if (!memberIds.contains(otherId)) continue; // sadece grup arkadaşları
     final row = await (db.select(db.playerIdols).join([
       drift.innerJoin(db.generatedCharacters,
           db.generatedCharacters.id.equalsExp(db.playerIdols.characterId))
@@ -487,13 +619,33 @@ class _GameScaffold extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final wallet = ref.watch(walletProvider).value ?? 0;
     final companyCount = ref.watch(myInventoryProvider).value?.length ?? 0;
+    final elimThisMonth = ref.watch(eliminatedThisMonthProvider);
+    final hiredCoaches =
+        ref.watch(coachPoolProvider).value?.where((c) => c.isHired).length ?? 0;
     final season = seasonForMonth(career.currentMonth);
+
+    // Zaman atlama kilidi
+    String? advanceBlock;
+    if (career.phase == 'recruiting' && companyCount < kRecruitTarget) {
+      advanceBlock =
+          '$kRecruitTarget kişi seçmeden zaman atlayamazsın (şu an $companyCount).';
+    } else if (career.phase == 'elimination' &&
+        companyCount > kGroupSize &&
+        career.currentWeek == 4 &&
+        elimThisMonth < kElimPerMonth) {
+      advanceBlock =
+          'Ay sonu: zaman atlamadan önce $kElimPerMonth kişi elemelisin (Kamp sekmesi).';
+    } else if (career.phase == 'elimination' && hiredCoaches == 0) {
+      // Eleme aşamasında en az 1 koç tutmadan ilerleme (boş gelir kazanma engeli)
+      advanceBlock =
+          'Zaman atlamadan önce en az 1 koç tut (Koçlar sekmesi) — yoksa kimse gelişmez.';
+    }
 
     return DefaultTabController(
       length: 6,
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: Colors.pink.shade200,
+          backgroundColor: AppColors.primary,
           leading: Builder(
             builder: (ctx) => IconButton(
               icon: const Icon(Icons.home),
@@ -559,9 +711,16 @@ class _GameScaffold extends ConsumerWidget {
             ),
             Builder(
               builder: (ctx) => IconButton(
-                icon: const Icon(Icons.fast_forward),
-                tooltip: 'Sonraki Hafta',
+                icon: Icon(Icons.fast_forward,
+                    color: advanceBlock != null ? Colors.white38 : null),
+                tooltip: advanceBlock ?? 'Sonraki Hafta',
                 onPressed: () async {
+                  // Kilit: seçme/eleme tamamlanmadan zaman atlanamaz
+                  if (advanceBlock != null) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(content: Text(advanceBlock)));
+                    return;
+                  }
                   // ctx, DefaultTabController'ın ALTINDA → animateTo güvenli
                   final tabController = DefaultTabController.of(ctx);
                   final messenger = ScaffoldMessenger.of(ctx);
@@ -574,6 +733,8 @@ class _GameScaffold extends ConsumerWidget {
                       await ref.read(activeCareerProvider.notifier).nextWeek();
                   messenger.clearSnackBars();
 
+                  // Her hafta PR hakkı tazelenir
+                  ref.read(prUsedThisWeekProvider.notifier).state = 0;
                   // Ay sınırında eleme hakkı tazelenir
                   if (report?.isNewMonth ?? false) {
                     ref.read(eliminatedThisMonthProvider.notifier).state = 0;
@@ -593,6 +754,22 @@ class _GameScaffold extends ConsumerWidget {
                   ref.invalidate(memberRelationsProvider);
                   ref.invalidate(albumsProvider);
                   ref.invalidate(eligibleSongCountProvider);
+
+                  // Eleme aşamasında ara sıra "prova vitrini" popup'ı
+                  if (career.phase == 'elimination' &&
+                      Random().nextDouble() < 0.5 &&
+                      ctx.mounted) {
+                    final db = ref.read(databaseProvider);
+                    final showcase = await computePracticeShowcase(
+                        db, career.id, Random());
+                    if (showcase != null && ctx.mounted) {
+                      await showDialog(
+                        context: ctx,
+                        builder: (dctx) => _PracticeShowcaseDialog(
+                            showcase: showcase),
+                      );
+                    }
+                  }
 
                   if (report != null && ctx.mounted) {
                     if (report.groupDisbanded) {
@@ -646,6 +823,69 @@ class _GameScaffold extends ConsumerWidget {
                       );
                     }
 
+                    // Ay sonu gazete küpürü manşeti
+                    if (report.newspaperHeadline != null) {
+                      showDialog(
+                        context: ctx,
+                        builder: (dctx) => NewspaperDialog(
+                            headline: report.newspaperHeadline!),
+                      );
+                    }
+
+                    // Aylık garip ödül
+                    if (report.monthlyAward != null) {
+                      messenger.showSnackBar(SnackBar(
+                        content: Text('🏅 Ödül kazandın: ${report.monthlyAward}'),
+                        duration: const Duration(seconds: 4),
+                      ));
+                    }
+
+                    // ZAFER: rakibi geçtin + ödül → kariyeri taçlandır teklifi
+                    if (report.victoryAvailable) {
+                      showDialog(
+                        context: ctx,
+                        barrierDismissible: false,
+                        builder: (dctx) => AlertDialog(
+                          title: const Text('👑 Zirvedesin!',
+                              style: TextStyle(color: Colors.amber)),
+                          content: const Text(
+                              'Rakibini geçtin ve Yılın Grubu oldun — efsane bir kariyer!\n\n'
+                              'Kariyeri burada zaferle taçlandırmak ister misin, '
+                              'yoksa hükümranlığını sürdürmeye devam mı edeceksin?'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dctx),
+                              child: const Text('Devam Et'),
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.amber.shade700,
+                                  foregroundColor: Colors.white),
+                              onPressed: () async {
+                                final container = ProviderScope.containerOf(
+                                    dctx,
+                                    listen: false);
+                                final db = container.read(databaseProvider);
+                                final c =
+                                    container.read(activeCareerProvider).value;
+                                if (c != null) {
+                                  await GameClock(db).endCareer(c.id);
+                                }
+                                container.invalidate(activeCareerProvider);
+                                container.invalidate(careerHistoryProvider);
+                                if (dctx.mounted) Navigator.pop(dctx);
+                                container
+                                    .read(inGameProvider.notifier)
+                                    .state = false;
+                              },
+                              child: const Text('Kariyeri Taçlandır 👑'),
+                            ),
+                          ],
+                        ),
+                      );
+                      return;
+                    }
+
                     // Üye ayrılma uyarısı (kritik)
                     if (report.departedMembers.isNotEmpty) {
                       showDialog(
@@ -664,8 +904,43 @@ class _GameScaffold extends ConsumerWidget {
                       );
                     }
 
+                    // Yeni başarım açıldıysa kutla
+                    if (report.newAchievements.isNotEmpty) {
+                      showDialog(
+                        context: ctx,
+                        builder: (dctx) => AlertDialog(
+                          title: const Text('🏅 Başarım Açıldı!'),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: report.newAchievements
+                                .map((t) => Padding(
+                                      padding:
+                                          const EdgeInsets.symmetric(vertical: 3),
+                                      child: Text('• $t',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700)),
+                                    ))
+                                .toList(),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dctx),
+                              child: const Text('Harika!'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
                     final pendingStr = report.pendingDecisions > 0
                         ? ' 🔔 ${report.pendingDecisions} karar bekliyor'
+                        : '';
+                    final sponsorStr = report.sponsorIncome > 0
+                        ? ' • Sponsor: +${report.sponsorIncome}₺'
+                        : '';
+                    final scandalStr = report.scandalPressure
+                        ? ' ⚠️ Skandal baskısı: grup geriliyor!'
                         : '';
 
                     String msg;
@@ -683,13 +958,13 @@ class _GameScaffold extends ConsumerWidget {
                           ? ' • Idol: -${report.idolSalaryPaid}₺'
                           : '';
                       msg =
-                          '🗓️ Yeni ay! $incomeLabel: +${report.broadcastIncome}₺ • Koç: -${report.totalSalaryPaid}₺$idolStr$debtStr • Kasa: ${report.endingBalance}₺$quit$pendingStr';
+                          '🗓️ Yeni ay! $incomeLabel: +${report.broadcastIncome}₺$sponsorStr • Koç: -${report.totalSalaryPaid}₺$idolStr$debtStr • Kasa: ${report.endingBalance}₺$quit$pendingStr$scandalStr';
                     } else {
                       // Normal hafta: kısa özet
                       final headline = report.eventHeadlines.isNotEmpty
                           ? report.eventHeadlines.first
                           : 'Sakin bir hafta.';
-                      msg = '$headline$pendingStr';
+                      msg = '$headline$pendingStr$scandalStr';
                     }
 
                     messenger.showSnackBar(SnackBar(
@@ -723,7 +998,7 @@ class _GameScaffold extends ConsumerWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(10),
-              color: Colors.pink.shade50,
+              color: AppColors.primary.withAlpha(22),
               width: double.infinity,
               child: Text(
                 'Yıl ${career.currentYear} • Ay ${career.currentMonth} • Hafta ${career.currentWeek}'
@@ -809,7 +1084,7 @@ class _RecruitView extends ConsumerWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
-              color: Colors.green.shade50,
+              color: AppColors.success.withAlpha(28),
               child: Text(
                 'Seçmeler: 50 aday arasından $kRecruitTarget kişi seç. '
                 'Kalan: $remaining ($companyCount/$kRecruitTarget). '
@@ -830,13 +1105,11 @@ class _RecruitView extends ConsumerWidget {
                           margin: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 5),
                           child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: grade.color,
-                              child: Text(grade.letter,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 18)),
+                            leading: CharacterAvatar(
+                              imagePath: c.imagePath,
+                              initial: c.name,
+                              size: 48,
+                              tint: grade.color.withAlpha(45),
                             ),
                             title: Row(
                               children: [
@@ -848,6 +1121,8 @@ class _RecruitView extends ConsumerWidget {
                                           fontSize: 17)),
                                 ),
                                 const SizedBox(width: 6),
+                                _gradeChip(grade),
+                                const SizedBox(width: 4),
                                 _fameBadge(c.startingFame),
                               ],
                             ),
@@ -882,6 +1157,24 @@ class _RecruitView extends ConsumerWidget {
                               onPressed: full || career == null
                                   ? null
                                   : () async {
+                                      // %12 ihtimalle aday teklifi reddeder
+                                      if (Random().nextDouble() < 0.12) {
+                                        await (db.update(db.generatedCharacters)
+                                              ..where((t) => t.id.equals(c.id)))
+                                            .write(
+                                                const GeneratedCharactersCompanion(
+                                                    recruitStatus:
+                                                        drift.Value('left')));
+                                        ref.invalidate(traineeCampProvider);
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(SnackBar(
+                                            content: Text(
+                                                '${c.name}: "${_refusalReason()}" — teklifi reddetti.'),
+                                          ));
+                                        }
+                                        return;
+                                      }
                                       await db.into(db.playerIdols).insert(
                                             PlayerIdolsCompanion.insert(
                                               careerId: career.id,
@@ -969,7 +1262,7 @@ class _EliminationView extends ConsumerWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
-              color: Colors.orange.shade50,
+              color: AppColors.warning.withAlpha(28),
               child: Text(
                 'ELEME — kadroyu $kGroupSize kişiye indir. '
                 'Kalan: $count → $kGroupSize. Bu ay elenen: $elimThisMonth/$kElimPerMonth. '
@@ -992,15 +1285,15 @@ class _EliminationView extends ConsumerWidget {
                   return Card(
                     margin: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 4),
-                    color: isLeast ? Colors.red.shade50 : null,
+                    color: isLeast ? AppColors.danger.withAlpha(28) : null,
                     child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: isLeast
-                            ? Colors.red.shade200
-                            : Colors.green.shade100,
-                        child: Text('+$growth',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 12)),
+                      leading: CharacterAvatar(
+                        imagePath: c.imagePath,
+                        initial: c.name,
+                        size: 48,
+                        tint: isLeast
+                            ? AppColors.danger.withAlpha(45)
+                            : AppColors.success.withAlpha(40),
                       ),
                       title: Row(
                         children: [
@@ -1022,7 +1315,7 @@ class _EliminationView extends ConsumerWidget {
                             side: BorderSide(
                                 color: canElim
                                     ? Colors.red
-                                    : Colors.grey.shade300)),
+                                    : AppColors.surfaceHigh)),
                         onPressed: !canElim || career == null
                             ? null
                             : () async {
@@ -1088,7 +1381,8 @@ class _CompanyTab extends ConsumerWidget {
             return Card(
               margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.star)),
+                leading: CharacterAvatar(
+                    imagePath: c.imagePath, initial: c.name, size: 48),
                 title: Text(c.name,
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text(
@@ -1136,17 +1430,31 @@ void _showIdolDetailSheet(
                       width: 40, height: 4,
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                          color: Colors.grey.shade300,
+                          color: AppColors.surfaceHigh,
                           borderRadius: BorderRadius.circular(2)),
                     ),
                   ),
-                  Text(c.name,
-                      style: const TextStyle(
-                          fontSize: 20, fontWeight: FontWeight.bold)),
-                  if (c.specialTrait != null)
-                    Text('Özellik: ${c.specialTrait}',
-                        style: const TextStyle(
-                            color: Colors.deepPurple, fontSize: 12)),
+                  Row(
+                    children: [
+                      CharacterAvatar(
+                          imagePath: c.imagePath, initial: c.name, size: 64),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(c.name,
+                                style: const TextStyle(
+                                    fontSize: 20, fontWeight: FontWeight.bold)),
+                            if (c.specialTrait != null)
+                              Text('Özellik: ${c.specialTrait}',
+                                  style: const TextStyle(
+                                      color: AppColors.primary, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 14),
 
                   // ── Big5 kişilik profili ──
@@ -1199,6 +1507,26 @@ void _showIdolDetailSheet(
   );
 }
 
+// Tatil/Mola: tüm aktif idollerin yorgunluğunu düşürür (parayla).
+Future<void> _giveVacation(BuildContext context, WidgetRef ref) async {
+  final db = ref.read(databaseProvider);
+  final career = ref.read(activeCareerProvider).value;
+  if (career == null) return;
+  final res = await TrainingManager(db).giveVacation(career.id);
+  ref.invalidate(myInventoryProvider);
+  ref.invalidate(walletProvider);
+  ref.invalidate(groupDashboardProvider);
+  ref.invalidate(memberRelationsProvider);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(res.ok
+          ? 'Ekip tatile çıktı! Yorgunluk düştü, moral ve sadakat arttı.'
+          : res.reason),
+      backgroundColor: res.ok ? null : Colors.red,
+    ));
+  }
+}
+
 // ============ SEKME 3: KOÇLAR (tut/bırak) ============
 class _CoachesTab extends ConsumerWidget {
   const _CoachesTab();
@@ -1223,10 +1551,33 @@ class _CoachesTab extends ConsumerWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
-              color: Colors.amber.shade50,
-              child: Text(
-                'Tutulan koç: ${hired.length}  •  Aylık maaş gideri: $totalSalary ₺',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              color: AppColors.warning.withAlpha(28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Tutulan koç: ${hired.length}  •  Aylık maaş gideri: $totalSalary ₺',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Yorgunluk eğitim verimini ve morali düşürür. Çok yükselince tatil ver.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.beach_access, size: 18),
+                      label: const Text(
+                          'Tatil Ver (${TrainingManager.vacationCost}₺) — yorgunluk↓ moral↑'),
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.teal,
+                          side: const BorderSide(color: Colors.teal)),
+                      onPressed: () => _giveVacation(context, ref),
+                    ),
+                  ),
+                ],
               ),
             ),
             Expanded(
@@ -1237,7 +1588,7 @@ class _CoachesTab extends ConsumerWidget {
                   return Card(
                     margin:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    color: coach.isHired ? Colors.green.shade50 : Colors.white,
+                    color: coach.isHired ? AppColors.success.withAlpha(28) : AppColors.surface,
                     child: ListTile(
                       leading: CircleAvatar(
                         backgroundColor: Colors.amber.shade200,
@@ -1338,7 +1689,7 @@ class _FormationViewState extends ConsumerState<_FormationView> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              color: Colors.pink.shade50,
+              color: AppColors.primary.withAlpha(22),
               child: Text(
                 'Kadron hazır (${idols.length} kişi)! Grubuna bir isim ver ve debüt yap. '
                 'Pozisyonlar yeteneğe göre otomatik atanır.',
@@ -1369,13 +1720,8 @@ class _FormationViewState extends ConsumerState<_FormationView> {
                     margin: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 4),
                     child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: Colors.pink.shade100,
-                        child: Text('${eff ~/ 3}',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Colors.pink)),
-                      ),
+                      leading: CharacterAvatar(
+                          imagePath: c.imagePath, initial: c.name, size: 48),
                       title: Row(
                         children: [
                           Flexible(
@@ -1439,119 +1785,126 @@ class _GroupDashboardView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final wallet = ref.watch(walletProvider).value ?? 0;
     final chemStyle = relationshipStyle(dash.chem);
-    final mult = (1.0 + dash.chem / 333.0);
-    final youLead = dash.group.totalPopularity >= dash.rivalPop;
+    final g = dash.group;
+
+    final sortedMembers = [...dash.members]..sort((a, b) =>
+        (b.char.startingFame + b.idol.popularityBonus)
+            .compareTo(a.char.startingFame + a.idol.popularityBonus));
+    final centerId = sortedMembers.isEmpty ? -1 : sortedMembers.first.idol.id;
 
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        Text(dash.group.groupName,
-            style:
-                const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-        Text('${dash.group.formationMonth}. ayda kuruldu',
-            style: const TextStyle(color: Colors.grey)),
-        const SizedBox(height: 12),
+        // ── Başlık ──
+        Text(g.groupName, style: Theme.of(context).textTheme.displayMedium),
+        Text('${g.formationMonth}. ayda kuruldu • ${dash.members.length} üye',
+            style: Theme.of(context).textTheme.bodyMedium),
+        const SizedBox(height: 16),
 
-        // Güç ve kimya kartı
-        Card(
-          color: Colors.pink.shade50,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Grup Gücü: ${dash.power}',
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                Text(
-                  'Kimya: ${dash.chem >= 0 ? "+" : ""}${dash.chem} (${chemStyle.label})  •  Gelişim çarpanı: x${mult.toStringAsFixed(2)}',
-                  style: TextStyle(
-                      color: chemStyle.color, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Icon(Icons.people_alt,
-                        size: 15, color: Colors.deepPurple.shade300),
-                    const SizedBox(width: 4),
-                    Text('${fmtCount(dash.group.socialFollowers)} takipçi',
-                        style: const TextStyle(fontSize: 13)),
-                    const SizedBox(width: 12),
-                    Icon(Icons.verified,
-                        size: 15,
-                        color: dash.group.reputation >= 50
-                            ? Colors.green
-                            : Colors.orange),
-                    const SizedBox(width: 4),
-                    Text('İtibar ${dash.group.reputation}/100',
-                        style: const TextStyle(fontSize: 13)),
-                  ],
-                ),
-                if (dash.group.scandalHeat > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                        '🔥 Skandal ısısı: ${dash.group.scandalHeat}/100',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: dash.group.scandalHeat > 50
-                                ? Colors.red
-                                : Colors.orange,
-                            fontWeight: FontWeight.w600)),
-                  ),
-              ],
+        // ── Kaynak chip'leri ──
+        Row(
+          children: [
+            Expanded(
+              child: _resChip(Icons.trending_up, AppColors.primary,
+                  'Popülarite', fmtCount(g.totalPopularity)),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _resChip(Icons.savings_outlined, AppColors.accentCyan,
+                  'Kasa', '$wallet₺'),
+            ),
+          ],
         ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _resChip(Icons.people_alt, AppColors.secondary,
+                  'Takipçi', fmtCount(g.socialFollowers)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _resChip(
+                  Icons.verified,
+                  g.reputation >= 50 ? AppColors.success : AppColors.warning,
+                  'İtibar',
+                  '${g.reputation}/100'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _resChip(
+                  Icons.favorite,
+                  AppColors.secondary,
+                  g.fandomName ?? 'Fandom',
+                  'Sadakat ${g.fandomLoyalty}/100'),
+            ),
+            const SizedBox(width: 10),
+            if (g.scandalHeat > 0)
+              Expanded(
+                child: _resChip(
+                    Icons.local_fire_department,
+                    g.scandalHeat > 50 ? AppColors.danger : AppColors.warning,
+                    'Skandal Isısı',
+                    '${g.scandalHeat}/100'),
+              )
+            else
+              const Spacer(),
+          ],
+        ),
+        const SizedBox(height: 16),
 
-        // Rakip karşılaştırması
+        // ── Başarımlar ──
+        const _AchievementsStrip(),
+
+        // ── Popülarite sıralaması ──
+        _PopularityChart(
+            groupName: g.groupName,
+            popularity: g.totalPopularity,
+            rivalName: dash.rivalName,
+            rivalPop: dash.rivalPop),
+        const SizedBox(height: 16),
+
+        // Güç & kimya satırı
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                const Text('Popülarite Yarışı',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                _popBar('Senin grubun', dash.group.totalPopularity,
-                    Colors.pink, dash.group.totalPopularity, dash.rivalPop),
-                const SizedBox(height: 6),
-                _popBar(dash.rivalName, dash.rivalPop, Colors.indigo,
-                    dash.group.totalPopularity, dash.rivalPop),
-                const SizedBox(height: 8),
+                const Icon(Icons.fitness_center,
+                    color: AppColors.secondary, size: 20),
+                const SizedBox(width: 8),
+                Text('Güç ${dash.power}',
+                    style: Theme.of(context).textTheme.titleMedium),
+                const Spacer(),
+                Icon(Icons.favorite, size: 16, color: chemStyle.color),
+                const SizedBox(width: 4),
                 Text(
-                  youLead
-                      ? 'Öndesin! 🎉'
-                      : '${dash.rivalName} önde — yetişmek için kimyayı ve gücü yükselt.',
-                  style: TextStyle(
-                      color: youLead ? Colors.green : Colors.red,
-                      fontWeight: FontWeight.bold),
-                ),
+                    'Kimya ${dash.chem >= 0 ? "+" : ""}${dash.chem} (${chemStyle.label})',
+                    style: TextStyle(
+                        color: chemStyle.color, fontWeight: FontWeight.w700)),
               ],
             ),
           ),
         ),
 
         // Konser / Tur
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         const _ConcertCard(),
 
-        // Üyeler & İlişkiler + Kadro Yönetimi
-        const SizedBox(height: 8),
+        // İlişkiler + Kadro
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                icon: const Icon(Icons.diversity_3,
-                    color: Colors.deepPurple, size: 18),
-                label: const Text('İlişkiler',
-                    style: TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.deepPurple,
-                    side: const BorderSide(color: Colors.deepPurple)),
+                icon: const Icon(Icons.diversity_3, size: 18),
+                label: const Text('İlişkiler', style: TextStyle(fontSize: 13)),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => const MembersRelationshipScreen(),
                 )),
@@ -1560,12 +1913,8 @@ class _GroupDashboardView extends ConsumerWidget {
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
-                icon: const Icon(Icons.manage_accounts,
-                    color: Colors.indigo, size: 18),
+                icon: const Icon(Icons.manage_accounts, size: 18),
                 label: const Text('Kadro', style: TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.indigo,
-                    side: const BorderSide(color: Colors.indigo)),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => const SquadManagementScreen(),
                 )),
@@ -1574,81 +1923,361 @@ class _GroupDashboardView extends ConsumerWidget {
           ],
         ),
 
-        const SizedBox(height: 8),
-        const Text('Üyeler',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        ...(() {
-          final sorted = [...dash.members]..sort((a, b) =>
-              (b.char.startingFame + b.idol.popularityBonus)
-                  .compareTo(a.char.startingFame + a.idol.popularityBonus));
-          return sorted.map((m) {
-            final overall = ((m.char.vocalSkill + m.idol.vocalBonus) +
-                        (m.char.danceSkill + m.idol.danceBonus) +
-                        (m.char.rapSkill + m.idol.rapBonus)) ~/
-                    3;
-            final fame = m.char.startingFame + m.idol.popularityBonus;
-            final isCenter = m.idol.id == sorted.first.idol.id;
-            return Card(
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Colors.pink.shade100,
-                  child: Text('$overall',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, color: Colors.pink)),
-                ),
-                title: Row(
-                  children: [
-                    if (isCenter)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 4),
-                        child: Text('👑', style: TextStyle(fontSize: 14)),
-                      ),
-                    Flexible(
-                      child: Text(m.char.name,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              const TextStyle(fontWeight: FontWeight.bold)),
-                    ),
-                    const SizedBox(width: 6),
-                    _fameBadge(fame),
-                  ],
-                ),
-                subtitle: Text(
-                    '${positionTr(m.position)}${isCenter ? "  •  Center" : ""}'),
-                trailing: IconButton(
-                  icon:
-                      const Icon(Icons.psychology_alt, color: Colors.deepPurple),
-                  tooltip: 'Kişilik & Kimya',
-                  onPressed: () =>
-                      _showIdolDetailSheet(context, ref, m.idol.id, m.char),
-                ),
-              ),
-            );
-          });
-        })(),
+        // ── Üyeler ──
+        const SizedBox(height: 20),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Üyeler', style: Theme.of(context).textTheme.headlineSmall),
+            Text('${dash.members.length} kişi',
+                style: Theme.of(context).textTheme.bodyMedium),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...sortedMembers.map((m) {
+          final overall = ((m.char.vocalSkill + m.idol.vocalBonus) +
+                  (m.char.danceSkill + m.idol.danceBonus) +
+                  (m.char.rapSkill + m.idol.rapBonus)) ~/
+              3;
+          final fame = m.char.startingFame + m.idol.popularityBonus;
+          return _MemberTile(
+            name: m.char.name,
+            position: positionTr(m.position),
+            overall: overall,
+            morale: m.idol.mood,
+            fame: fame,
+            vocal: m.char.vocalSkill + m.idol.vocalBonus,
+            dance: m.char.danceSkill + m.idol.danceBonus,
+            rap: m.char.rapSkill + m.idol.rapBonus,
+            imagePath: m.char.imagePath,
+            isCenter: m.idol.id == centerId,
+            onTap: () =>
+                _showIdolDetailSheet(context, ref, m.idol.id, m.char),
+          );
+        }),
       ],
     );
   }
 
-  Widget _popBar(String label, int value, Color color, int a, int b) {
-    final maxV = (a > b ? a : b);
-    final frac = maxV <= 0 ? 0.0 : (value / maxV).clamp(0.0, 1.0);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('$label: $value',
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 2),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: frac,
-            minHeight: 10,
-            backgroundColor: Colors.grey.shade300,
-            valueColor: AlwaysStoppedAnimation(color),
+  Widget _resChip(IconData icon, Color color, String label, String value) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: const TextStyle(
+                        fontSize: 11, color: AppColors.textSecondary)),
+                Text(value,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary)),
+              ],
+            ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// Popülarite sıralama grafiği (career_screen tasarımından)
+class _PopularityChart extends StatelessWidget {
+  final String groupName;
+  final int popularity;
+  final String rivalName;
+  final int rivalPop;
+  const _PopularityChart({
+    required this.groupName,
+    required this.popularity,
+    required this.rivalName,
+    required this.rivalPop,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // Oyuncu + ana rakip + birkaç deko rakip (sıralama derinliği için)
+    final entries = <(String, double, bool)>[
+      (groupName, popularity.toDouble(), true),
+      (rivalName, rivalPop.toDouble(), false),
+      ('AURORA', rivalPop * 0.86, false),
+      ('STELLA5', rivalPop * 0.62, false),
+      ('NOVA', rivalPop * 0.4, false),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    final maxPop = entries.fold<double>(1, (p, e) => e.$2 > p ? e.$2 : p);
+    final rank = entries.indexWhere((e) => e.$3) + 1;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Sıralama',
+                  style: Theme.of(context).textTheme.titleMedium),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withAlpha(38),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text('#$rank',
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primary)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...List.generate(entries.length, (i) {
+            final (name, pop, isPlayer) = entries[i];
+            final ratio = (pop / maxPop).clamp(0.0, 1.0);
+            final color = isPlayer ? AppColors.primary : AppColors.secondary;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  SizedBox(
+                      width: 18,
+                      child: Text('${i + 1}',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w700))),
+                  SizedBox(
+                    width: 78,
+                    child: Text(name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              isPlayer ? FontWeight.w800 : FontWeight.w500,
+                          color: isPlayer
+                              ? AppColors.primary
+                              : AppColors.textPrimary,
+                        )),
+                  ),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 7,
+                        backgroundColor: AppColors.surfaceHigh,
+                        valueColor: AlwaysStoppedAnimation(color),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 42,
+                    child: Text(fmtCount(pop.round()),
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.textSecondary)),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+// Başarım şeridi: açılanlar renkli, kilitliler soluk
+class _AchievementsStrip extends ConsumerWidget {
+  const _AchievementsStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unlocked = (ref.watch(achievementsProvider).value ?? [])
+        .map((a) => a.achKey)
+        .toSet();
+    return GamePanel(
+      title: 'Başarımlar (${unlocked.length}/${AchievementManager.defs.length})',
+      headerIcon: Icons.emoji_events,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: AchievementManager.defs.map((d) {
+          final on = unlocked.contains(d.$1);
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: on
+                  ? AppColors.primary.withAlpha(28)
+                  : AppColors.surfaceHigh,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                  color: on ? AppColors.primary : AppColors.border),
+            ),
+            child: Text(
+              on ? d.$2 : '🔒 ${d.$2}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: on ? AppColors.primary : AppColors.textSecondary,
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+// Üye kartı (career_screen tasarımından: OVR + moral)
+class _MemberTile extends StatelessWidget {
+  final String name;
+  final String position;
+  final int overall;
+  final int morale;
+  final int fame;
+  final int vocal;
+  final int dance;
+  final int rap;
+  final String? imagePath;
+  final bool isCenter;
+  final VoidCallback onTap;
+  const _MemberTile({
+    required this.name,
+    required this.position,
+    required this.overall,
+    required this.morale,
+    required this.fame,
+    required this.vocal,
+    required this.dance,
+    required this.rap,
+    required this.imagePath,
+    required this.isCenter,
+    required this.onTap,
+  });
+
+  Widget _skill(String label, int v, Color color) {
+    return Container(
+      margin: const EdgeInsets.only(right: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withAlpha(28),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text('$label $v',
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w800, color: color)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final moraleColor = morale > 60
+        ? AppColors.success
+        : morale > 30
+            ? AppColors.warning
+            : AppColors.danger;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+              color: isCenter ? AppColors.primary : AppColors.border),
         ),
-      ],
+        child: Row(
+          children: [
+            CharacterAvatar(
+              imagePath: imagePath,
+              initial: name,
+              size: 46,
+              tint: AppColors.secondary.withAlpha(38),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (isCenter)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Text('👑', style: TextStyle(fontSize: 13)),
+                        ),
+                      Flexible(
+                        child: Text(name,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium),
+                      ),
+                      const SizedBox(width: 6),
+                      _fameBadge(fame),
+                    ],
+                  ),
+                  Text('$position${isCenter ? " • Center" : ""}',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary)),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      _skill('V', vocal, AppColors.primary),
+                      _skill('D', dance, AppColors.secondary),
+                      _skill('R', rap, AppColors.accentBlue),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text('$overall OVR',
+                    style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textSecondary)),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.favorite,
+                        size: 12, color: AppColors.danger),
+                    const SizedBox(width: 3),
+                    Text('$morale',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: moraleColor)),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1667,7 +2296,7 @@ class _ConcertCard extends ConsumerWidget {
         if (elig == null) return const SizedBox.shrink();
         final unlocked = elig.unlocked;
         return Card(
-          color: unlocked ? Colors.indigo.shade50 : Colors.grey.shade100,
+          color: unlocked ? AppColors.secondary.withAlpha(28) : AppColors.surfaceHigh,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1691,13 +2320,11 @@ class _ConcertCard extends ConsumerWidget {
                   const SizedBox(height: 6),
                   _progressLine('Hit şarkı', elig.hitSongs,
                       ConcertManager.hitSongsRequired),
-                  _progressLine('Popülarite', elig.popularity,
-                      ConcertManager.popThreshold),
                   _progressLine('Takipçi', elig.followers,
                       ConcertManager.followerThreshold),
                 ] else ...[
                   const Text('Konser ve tur düzenleyerek büyük gelir ve popülarite kazan.',
-                      style: TextStyle(fontSize: 12, color: Colors.black54)),
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -1708,7 +2335,7 @@ class _ConcertCard extends ConsumerWidget {
                           style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.indigo,
                               foregroundColor: Colors.white),
-                          onPressed: () => _run(context, ref, isTour: false),
+                          onPressed: () => _pickConcertSize(context, ref),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1750,7 +2377,7 @@ class _ConcertCard extends ConsumerWidget {
               child: LinearProgressIndicator(
                 value: frac,
                 minHeight: 6,
-                backgroundColor: Colors.grey.shade300,
+                backgroundColor: AppColors.surfaceHigh,
                 valueColor: AlwaysStoppedAnimation(
                     done ? Colors.green : Colors.indigo),
               ),
@@ -1764,15 +2391,75 @@ class _ConcertCard extends ConsumerWidget {
     );
   }
 
+  Future<void> _pickConcertSize(BuildContext context, WidgetRef ref) async {
+    final followers =
+        ref.read(groupDashboardProvider).value?.group.socialFollowers ?? 0;
+    final size = await showDialog<ConcertSize>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('🎤 Konser Boyutu Seç'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: ConcertManager.concertSizes.map((s) {
+              final locked = followers < s.followerGate;
+              return Card(
+                margin: const EdgeInsets.symmetric(vertical: 5),
+                color: locked ? AppColors.surfaceHigh : null,
+                child: InkWell(
+                  onTap: locked ? null : () => Navigator.pop(dctx, s),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${s.emoji}  ${s.label}',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: locked
+                                    ? AppColors.textSecondary
+                                    : AppColors.ink)),
+                        const SizedBox(height: 2),
+                        Text(locked ? '🔒 ${s.blurb}' : s.blurb,
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary)),
+                        const SizedBox(height: 6),
+                        Text(
+                            'Gider ${fmtCount(s.cost)}₺ • Gelir ×${s.incomeMult} • Popülarite ×${s.popMult} • Yorgunluk +${s.fatigue}',
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dctx),
+              child: const Text('Vazgeç')),
+        ],
+      ),
+    );
+    if (size == null) return;
+    if (context.mounted) await _run(context, ref, isTour: false, size: size);
+  }
+
   Future<void> _run(BuildContext context, WidgetRef ref,
-      {required bool isTour}) async {
+      {required bool isTour, ConcertSize? size}) async {
     final db = ref.read(databaseProvider);
     final career = ref.read(activeCareerProvider).value;
     if (career == null) return;
     final mgr = ConcertManager(db);
     final result = isTour
         ? await mgr.holdTour(career.id, career.currentMonth)
-        : await mgr.holdConcert(career.id, career.currentMonth);
+        : await mgr.holdConcert(career.id, career.currentMonth, size: size);
 
     ref.invalidate(walletProvider);
     ref.invalidate(groupDashboardProvider);
@@ -1827,7 +2514,7 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
           children: [
             // ── Şarkı çıkarma butonu ─────────────────────────────────────
             Container(
-              color: Colors.pink.shade50,
+              color: AppColors.primary.withAlpha(22),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 children: [
@@ -1902,17 +2589,43 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
                                 ref.invalidate(chartProvider);
                                 ref.invalidate(groupDashboardProvider);
                                 ref.invalidate(walletProvider);
-                                final band =
-                                    SongManager.qualityBand(result.finalQuality);
-                                final msg = result.flopped
-                                    ? '"${result.song.title}" FLOP oldu! 📉 Listeye giremedi, gelir getirmedi.'
-                                    : result.scandalTriggered
-                                        ? '"${result.song.title}" yayınlandı! ⚠️ ${result.scandalDesc}'
-                                        : '"${result.song.title}" yayınlandı! İlk tepki: ${band.label} ${band.emoji}';
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                        content: Text(msg),
-                                        duration: const Duration(seconds: 5)));
+                                final pos = result.song.currentChartPosition;
+                                // Üst sıradan giriş → kutlama popup'ı
+                                if (!result.flopped &&
+                                    pos != null &&
+                                    pos <= 10) {
+                                  final mega = pos == 1;
+                                  showDialog(
+                                    context: context,
+                                    builder: (dctx) => AlertDialog(
+                                      title: Text(mega
+                                          ? '🚀 MEGA HIT! #1'
+                                          : '🔥 HIT! #$pos'),
+                                      content: Text(mega
+                                          ? '"${result.song.title}" listeye 1 numaradan girdi! Efsane bir çıkış!'
+                                          : '"${result.song.title}" listeye #$pos\'den girdi! Harika.'),
+                                      actions: [
+                                        TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(dctx),
+                                            child: const Text('🎉')),
+                                      ],
+                                    ),
+                                  );
+                                } else {
+                                  final band = SongManager.qualityBand(
+                                      result.finalQuality);
+                                  final msg = result.flopped
+                                      ? '"${result.song.title}" FLOP oldu! 📉 Listeye giremedi, gelir getirmedi.'
+                                      : result.scandalTriggered
+                                          ? '"${result.song.title}" yayınlandı! ⚠️ ${result.scandalDesc}'
+                                          : '"${result.song.title}" yayınlandı! İlk tepki: ${band.label} ${band.emoji}';
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                          content: Text(msg),
+                                          duration:
+                                              const Duration(seconds: 5)));
+                                }
                               }
                             } finally {
                               if (mounted) setState(() => _preparing = false);
@@ -1950,7 +2663,7 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
                     child: ElevatedButton.icon(
                       icon: const Icon(Icons.album, size: 18),
                       label: Text(canMake
-                          ? 'Albüm Çıkar ($count parça • ${AlbumManager.productionCost}₺)'
+                          ? 'Albüm Çıkar ($count single hazır)'
                           : 'Albüm için en az ${AlbumManager.minTracks} albümsüz şarkı ($count)'),
                       style: ElevatedButton.styleFrom(
                           backgroundColor:
@@ -1996,8 +2709,29 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
   Future<void> _albumFlow(BuildContext context, GroupDashboard dash,
       PlayerCareer career, AppDatabase db) async {
     final mgr = AlbumManager(db);
-    final gate = await mgr.canRelease(
-        career.id, dash.group.id, AlbumManager.productionCost);
+    final eligible = await mgr.eligibleSongs(dash.group.id);
+    if (eligible.length < AlbumManager.minTracks) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Albüm için en az ${AlbumManager.minTracks} albümsüz şarkı gerek.')));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+
+    final result = await showDialog<({String title, List<int> ids, String concept})>(
+      context: context,
+      builder: (dctx) => _AlbumComposerDialog(
+        mgr: mgr,
+        careerId: career.id,
+        groupId: dash.group.id,
+        eligible: eligible,
+      ),
+    );
+    if (result == null) return;
+
+    final gate = await mgr.canRelease(career.id, dash.group.id, result.ids);
     if (!gate.ok) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
@@ -2005,54 +2739,14 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
       }
       return;
     }
-    final eligible = await mgr.eligibleSongs(dash.group.id);
-    if (!context.mounted) return;
-
-    final ctrl = TextEditingController(text: 'İlk Albüm');
-    final title = await showDialog<String>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('Albüm Çıkar'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${eligible.length} parça albümde toplanacak:',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            ...eligible.take(8).map((s) => Text('• ${s.title}',
-                style: const TextStyle(fontSize: 12))),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              maxLength: 24,
-              decoration: const InputDecoration(
-                  labelText: 'Albüm adı', border: OutlineInputBorder()),
-            ),
-            const Text('Maliyet: ${AlbumManager.productionCost}₺',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold, color: Colors.deepPurple)),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dctx),
-              child: const Text('Vazgeç')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dctx, ctrl.text.trim()),
-            child: const Text('Yayınla'),
-          ),
-        ],
-      ),
-    );
-    if (title == null || title.isEmpty) return;
 
     final res = await mgr.releaseAlbum(
       careerId: career.id,
       groupId: dash.group.id,
-      title: title,
+      title: result.title,
       absMonth: absMonthOf(career),
+      songIds: result.ids,
+      concept: result.concept,
     );
     ref.invalidate(albumsProvider);
     ref.invalidate(eligibleSongCountProvider);
@@ -2063,10 +2757,168 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-            '"${res.album.title}" çıktı! Popülarite +${fmtCount(res.popBoost)} • Takipçi +${fmtCount(res.followerGain)}'),
+            '"${res.album.title}" çıktı! Satış +${fmtCount(res.salesIncome)}₺ • Popülarite +${fmtCount(res.popBoost)} • Takipçi +${fmtCount(res.followerGain)}'),
         duration: const Duration(seconds: 4),
       ));
     }
+  }
+}
+
+// Albüm besteci diyaloğu: şarkı seçimi + konsept + gider/gelir tablosu
+class _AlbumComposerDialog extends StatefulWidget {
+  final AlbumManager mgr;
+  final int careerId;
+  final int groupId;
+  final List<Song> eligible;
+  const _AlbumComposerDialog({
+    required this.mgr,
+    required this.careerId,
+    required this.groupId,
+    required this.eligible,
+  });
+
+  @override
+  State<_AlbumComposerDialog> createState() => _AlbumComposerDialogState();
+}
+
+class _AlbumComposerDialogState extends State<_AlbumComposerDialog> {
+  final _ctrl = TextEditingController(text: 'Yeni Albüm');
+  late Set<int> _selected;
+  String _concept = 'standart';
+  ({int cost, int salesIncome, int popBoost, int followerGain})? _q;
+
+  @override
+  void initState() {
+    super.initState();
+    // Varsayılan: en kaliteli ilk 5 şarkı seçili
+    _selected = widget.eligible.take(5).map((s) => s.id).toSet();
+    _refreshQuote();
+  }
+
+  Future<void> _refreshQuote() async {
+    final q = await widget.mgr
+        .quote(widget.careerId, widget.groupId, _selected.toList(), _concept);
+    if (mounted) setState(() => _q = q);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q;
+    return AlertDialog(
+      title: const Text('Albüm Besteci 💿'),
+      content: SizedBox(
+        width: 380,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _ctrl,
+                maxLength: 24,
+                decoration: const InputDecoration(
+                    labelText: 'Albüm adı', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 8),
+              const Text('Konsept', style: TextStyle(fontWeight: FontWeight.bold)),
+              Wrap(
+                spacing: 6,
+                children: AlbumManager.concepts.map((c) {
+                  final sel = _concept == c.$1;
+                  return ChoiceChip(
+                    label: Text(c.$2),
+                    selected: sel,
+                    onSelected: (_) {
+                      setState(() => _concept = c.$1);
+                      _refreshQuote();
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 8),
+              Text('Şarkılar (${_selected.length} seçili)',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              ...widget.eligible.map((s) {
+                final sel = _selected.contains(s.id);
+                return CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: sel,
+                  title: Text(s.title, style: const TextStyle(fontSize: 13)),
+                  subtitle: Text('Kalite ${s.qualityScore ?? 0}',
+                      style: const TextStyle(fontSize: 11)),
+                  onChanged: (v) {
+                    setState(() {
+                      if (v == true) {
+                        _selected.add(s.id);
+                      } else {
+                        _selected.remove(s.id);
+                      }
+                    });
+                    _refreshQuote();
+                  },
+                );
+              }),
+              const Divider(),
+              if (q != null) ...[
+                _tableRow('Üretim Gideri', '-${fmtCount(q.cost)}₺',
+                    AppColors.danger),
+                _tableRow('Tahmini Satış Geliri', '+${fmtCount(q.salesIncome)}₺',
+                    AppColors.success),
+                _tableRow(
+                    'Net',
+                    '${q.salesIncome - q.cost >= 0 ? "+" : ""}${fmtCount(q.salesIncome - q.cost)}₺',
+                    q.salesIncome - q.cost >= 0
+                        ? AppColors.success
+                        : AppColors.danger),
+                const SizedBox(height: 4),
+                _tableRow('Popülarite', '+${fmtCount(q.popBoost)}',
+                    AppColors.primary),
+                _tableRow('Takipçi', '+${fmtCount(q.followerGain)}',
+                    AppColors.accentBlue),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Vazgeç')),
+        ElevatedButton(
+          onPressed: (_selected.length < AlbumManager.minTracks ||
+                  _ctrl.text.trim().isEmpty)
+              ? null
+              : () => Navigator.pop(context, (
+                    title: _ctrl.text.trim(),
+                    ids: _selected.toList(),
+                    concept: _concept
+                  )),
+          child: const Text('Yayınla'),
+        ),
+      ],
+    );
+  }
+
+  Widget _tableRow(String label, String value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13)),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+        ],
+      ),
+    );
   }
 }
 
@@ -2171,7 +3023,7 @@ class _SongSelectionSheetState extends State<_SongSelectionSheet> {
       maxChildSize: 0.95,
       builder: (_, scrollCtrl) => Container(
         decoration: const BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: Column(
@@ -2182,7 +3034,7 @@ class _SongSelectionSheetState extends State<_SongSelectionSheet> {
                 margin: const EdgeInsets.only(top: 10, bottom: 4),
                 width: 40, height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
+                  color: AppColors.surfaceHigh,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -2315,16 +3167,16 @@ class _SongSelectionSheetState extends State<_SongSelectionSheet> {
         padding: const EdgeInsets.symmetric(vertical: 6),
         decoration: BoxDecoration(
           color: done
-              ? Colors.green.shade50
+              ? AppColors.success.withAlpha(28)
               : active
-                  ? Colors.pink.shade50
-                  : Colors.grey.shade100,
+                  ? AppColors.primary.withAlpha(22)
+                  : AppColors.surfaceHigh,
           border: Border.all(
               color: done
                   ? Colors.green
                   : active
                       ? Colors.pink
-                      : Colors.grey.shade300),
+                      : AppColors.surfaceHigh),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
@@ -2391,9 +3243,9 @@ class _TitleStep extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: sel ? Colors.pink.shade50 : Colors.white,
+                color: sel ? AppColors.primary.withAlpha(22) : AppColors.surface,
                 border: Border.all(
-                    color: sel ? Colors.pinkAccent : Colors.grey.shade300,
+                    color: sel ? Colors.pinkAccent : AppColors.surfaceHigh,
                     width: sel ? 2 : 1),
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -2418,10 +3270,10 @@ class _TitleStep extends StatelessWidget {
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: bonus > 0
-                          ? Colors.green.shade50
+                          ? AppColors.success.withAlpha(28)
                           : bonus < 0
-                              ? Colors.red.shade50
-                              : Colors.grey.shade100,
+                              ? AppColors.danger.withAlpha(28)
+                              : AppColors.surfaceHigh,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(bonusStr,
@@ -2492,9 +3344,9 @@ class _GenreStep extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: sel ? Colors.pink.shade50 : Colors.white,
+                color: sel ? AppColors.primary.withAlpha(22) : AppColors.surface,
                 border: Border.all(
-                    color: sel ? Colors.pinkAccent : Colors.grey.shade300,
+                    color: sel ? Colors.pinkAccent : AppColors.surfaceHigh,
                     width: sel ? 2 : 1),
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -2619,10 +3471,10 @@ class _LyricStep extends StatelessWidget {
         // Klip seçeneği
         Container(
           decoration: BoxDecoration(
-            color: hasMV ? Colors.deepPurple.shade50 : Colors.grey.shade100,
+            color: hasMV ? Colors.deepPurple.shade50 : AppColors.surfaceHigh,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-                color: hasMV ? Colors.deepPurple : Colors.grey.shade300),
+                color: hasMV ? Colors.deepPurple : AppColors.surfaceHigh),
           ),
           child: SwitchListTile(
             value: hasMV,
@@ -2671,9 +3523,9 @@ class _LyricStep extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: sel ? l.color.withAlpha(25) : Colors.white,
+                color: sel ? l.color.withAlpha(25) : AppColors.surface,
                 border: Border.all(
-                    color: sel ? l.color : Colors.grey.shade300,
+                    color: sel ? l.color : AppColors.surfaceHigh,
                     width: sel ? 2 : 1),
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -2708,7 +3560,7 @@ class _LyricStep extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: Colors.red.shade50,
+                            color: AppColors.danger.withAlpha(28),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: const Text('Riskli',
@@ -2787,7 +3639,7 @@ class _DiscoView extends ConsumerWidget {
               child: ListTile(
                 leading: CircleAvatar(
                   backgroundColor: offChart
-                      ? Colors.grey.shade300
+                      ? AppColors.surfaceHigh
                       : Colors.pink.shade100,
                   child: Text(
                     offChart ? '—' : '#$pos',
@@ -2846,7 +3698,7 @@ class _ChartView extends ConsumerWidget {
                   const SizedBox(width: 12),
                   _legend(Colors.indigo.shade100, 'Manifesto'),
                   const SizedBox(width: 12),
-                  _legend(Colors.grey.shade200, 'Diğer'),
+                  _legend(AppColors.surfaceHigh, 'Diğer'),
                 ],
               ),
             ),
@@ -2859,13 +3711,13 @@ class _ChartView extends ConsumerWidget {
                   Color bg;
                   Color rankColor;
                   if (e.isOurs) {
-                    bg = Colors.pink.shade50;
+                    bg = AppColors.primary.withAlpha(22);
                     rankColor = Colors.pinkAccent;
                   } else if (e.isRival) {
-                    bg = Colors.indigo.shade50;
+                    bg = AppColors.secondary.withAlpha(28);
                     rankColor = Colors.indigo;
                   } else {
-                    bg = Colors.white;
+                    bg = AppColors.surface;
                     rankColor = Colors.grey;
                   }
 
@@ -2942,6 +3794,36 @@ String fmtCount(int n) {
   return '$n';
 }
 
+// Stajyer ret gerekçeleri
+const List<String> _refusalReasons = [
+  'Ailevi sebeplerle şu an katılamam',
+  'Bu projeye tam inanmıyorum',
+  'Okulumu bitirmek istiyorum',
+  'Başka bir ajansla görüşüyorum',
+  'Henüz hazır hissetmiyorum',
+  'Ailem izin vermiyor',
+  'Sağlık sorunlarım var',
+];
+String _refusalReason() =>
+    _refusalReasons[Random().nextInt(_refusalReasons.length)];
+
+// Seçme notu rozeti (S/A/B/C/D/F)
+Widget _gradeChip(({String letter, Color color}) grade) {
+  return Container(
+    width: 24,
+    height: 24,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: grade.color,
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: AppColors.ink, width: 1.5),
+    ),
+    child: Text(grade.letter,
+        style: const TextStyle(
+            color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
+  );
+}
+
 // Şöhret rozeti (kampta + üyelerde). Yüksek şöhret turuncu/kırmızı.
 Widget _fameBadge(int fame) {
   final Color c = fame >= 70
@@ -3000,7 +3882,7 @@ class _Big5Bars extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: r.val / 100.0,
                     minHeight: 8,
-                    backgroundColor: Colors.grey.shade200,
+                    backgroundColor: AppColors.surfaceHigh,
                     valueColor: AlwaysStoppedAnimation(r.color),
                   ),
                 ),
@@ -3089,12 +3971,51 @@ class _SocialTab extends ConsumerWidget {
               ...pending.map((ev) => _PendingEventCard(ev: ev)),
             ],
 
+            // ── Sponsorluk ──
+            const SizedBox(height: 12),
+            const Text('🤝 Sponsorluk',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            _SponsorCard(group: g),
+
             // ── PR aksiyonları ──
             const SizedBox(height: 12),
             const Text('📣 PR Aksiyonları',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             ...PRManager.campaigns.map((c) => _PRCampaignCard(campaign: c)),
+
+            // ── Ayrı ekranlar: sosyal medya + başarımlar/ödüller ──
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.forum, size: 18),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.accentBlue,
+                        foregroundColor: Colors.white),
+                    label: const Text('Sosyal Medya'),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const SocialFeedScreen())),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.emoji_events, size: 18),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white),
+                    label: const Text('Başarım & Ödül'),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const AchievementsAwardsScreen())),
+                  ),
+                ),
+              ],
+            ),
 
             // ── Akış ──
             const SizedBox(height: 12),
@@ -3133,7 +4054,7 @@ class _SocialTab extends ConsumerWidget {
           child: LinearProgressIndicator(
             value: value / max,
             minHeight: 9,
-            backgroundColor: Colors.grey.shade300,
+            backgroundColor: AppColors.surfaceHigh,
             valueColor: AlwaysStoppedAnimation(color),
           ),
         ),
@@ -3151,7 +4072,7 @@ class _PendingEventCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final meta = kEventCategoryMeta[ev.category];
     return Card(
-      color: Colors.amber.shade50,
+      color: AppColors.warning.withAlpha(28),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: Colors.amber.shade300),
@@ -3174,7 +4095,7 @@ class _PendingEventCard extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
             Text(ev.description ?? '',
-                style: const TextStyle(fontSize: 13, color: Colors.black87)),
+                style: const TextStyle(fontSize: 13, color: AppColors.textPrimary)),
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
@@ -3198,123 +4119,131 @@ Future<void> _showEventDecision(
     BuildContext context, WidgetRef ref, Event ev) async {
   final db = ref.read(databaseProvider);
   final engine = EventEngine(db);
-  // {name}/{rival} yer tutucuları hedef üyenin adıyla çözülür
+  // {name}/{rival} yer tutucuları + etkilenen üye avatarları
   final choices = await engine.renderedChoicesForEvent(ev);
+  final members = await engine.affectedMembersInfo(ev.id);
   if (!context.mounted) return;
+
+  final meta = kEventCategoryMeta[ev.category];
 
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    backgroundColor: Colors.transparent,
     builder: (sheetCtx) {
       return DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.7,
+        initialChildSize: 0.74,
         maxChildSize: 0.92,
-        builder: (_, scrollCtrl) => ListView(
+        builder: (_, scrollCtrl) => SingleChildScrollView(
           controller: scrollCtrl,
-          padding: const EdgeInsets.all(16),
-          children: [
-            Center(
-              child: Container(
-                width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            Text(ev.title,
-                style: const TextStyle(
-                    fontSize: 19, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text(ev.description ?? '',
-                style: const TextStyle(fontSize: 14, color: Colors.black87)),
-            const SizedBox(height: 16),
-            ...choices.asMap().entries.map((entry) {
-              final i = entry.key;
-              final c = entry.value;
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: Colors.grey.shade300),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () async {
-                    await engine.resolveEvent(ev.id, i);
-                    ref.invalidate(pendingEventsProvider);
-                    ref.invalidate(eventFeedProvider);
-                    ref.invalidate(groupDashboardProvider);
-                    ref.invalidate(memberRelationsProvider);
-                    ref.invalidate(walletProvider);
-                    ref.invalidate(myInventoryProvider);
-                    final outcomeLabel = c.label;
-                    final outcomeText = c.outcome;
-                    final rootCtx = sheetCtx.mounted
-                        ? Navigator.of(sheetCtx, rootNavigator: true).context
-                        : null;
-                    if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                    // Sonuç dialogunu kök navigator context'iyle göster ki
-                    // karttan bağımsız olsun (kart invalidate ile ağaçtan kalkar).
-                    if (rootCtx != null && rootCtx.mounted) {
-                      showDialog(
-                        context: rootCtx,
-                        builder: (dialogCtx) => AlertDialog(
-                          title: Text(outcomeLabel),
-                          content: Text(outcomeText),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(dialogCtx),
-                              child: const Text('Tamam'),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
+          child: GamePanel(
+            title: ev.title,
+            headerIcon: Icons.remove_red_eye,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Etkilenen üye avatarları (varsa)
+                if (members.isNotEmpty) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: members.map((m) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Column(
+                          children: [
+                            CharacterAvatar(
+                              imagePath: m.imagePath,
+                              initial: m.name,
+                              size: 84,
+                              tint: AppColors.surfaceHigh,
                             ),
+                            const SizedBox(height: 6),
+                            Text(m.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.ink)),
                           ],
                         ),
                       );
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(c.label,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 15)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: c.effect.badges
-                              .map((b) => _effectChip(b.text, b.good))
-                              .toList(),
-                        ),
-                      ],
-                    ),
+                    }).toList(),
                   ),
-                ),
-              );
-            }),
-          ],
+                  const SizedBox(height: 14),
+                  const Divider(),
+                  const SizedBox(height: 10),
+                ],
+
+                // Soru / açıklama
+                Text(ev.description ?? '',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.ink,
+                        height: 1.3)),
+                const SizedBox(height: 16),
+
+                // Chunky seçim butonları
+                ...choices.asMap().entries.map((entry) {
+                  final i = entry.key;
+                  final c = entry.value;
+                  return ChunkyButton(
+                    label: c.label,
+                    accent: _accentForCategory(ev.category, meta),
+                    onTap: () async {
+                      await engine.resolveEvent(ev.id, i);
+                      ref.invalidate(pendingEventsProvider);
+                      ref.invalidate(eventFeedProvider);
+                      ref.invalidate(groupDashboardProvider);
+                      ref.invalidate(memberRelationsProvider);
+                      ref.invalidate(walletProvider);
+                      ref.invalidate(myInventoryProvider);
+                      final outcomeLabel = c.label;
+                      final outcomeText = c.outcome;
+                      final rootCtx = sheetCtx.mounted
+                          ? Navigator.of(sheetCtx, rootNavigator: true).context
+                          : null;
+                      if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                      if (rootCtx != null && rootCtx.mounted) {
+                        showDialog(
+                          context: rootCtx,
+                          builder: (dialogCtx) => AlertDialog(
+                            title: Text(outcomeLabel),
+                            content: Text(outcomeText),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogCtx),
+                                child: const Text('Tamam'),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                    },
+                  );
+                }),
+              ],
+            ),
+          ),
         ),
       );
     },
   );
 }
 
-Widget _effectChip(String text, bool good) {
-  final color = good ? Colors.green : Colors.red;
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: color.withAlpha(20),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: color.withAlpha(90)),
-    ),
-    child: Text(text,
-        style: TextStyle(
-            fontSize: 11, color: color, fontWeight: FontWeight.w600)),
-  );
+Color _accentForCategory(String category, dynamic meta) {
+  switch (category) {
+    case 'rival':
+      return AppColors.danger;
+    case 'company':
+      return AppColors.accentBlue;
+    case 'intra_group':
+      return AppColors.secondary;
+    default:
+      return AppColors.primary;
+  }
 }
 
 // ── PR kampanya kartı ──
@@ -3327,11 +4256,16 @@ class _PRCampaignCard extends ConsumerWidget {
     final dash = ref.watch(groupDashboardProvider).value;
     final wallet = ref.watch(walletProvider).value ?? 0;
     final scandalHeat = dash?.group.scandalHeat ?? 0;
+    final prUsed = ref.watch(prUsedThisWeekProvider);
+    final weekFull = prUsed >= kPrPerWeek;
 
-    // Kriz yönetimi sadece skandal varken anlamlı
+    // Kriz yönetimi sadece skandal varken anlamlı + haftalık PR limiti
     final disabled = (campaign.needsScandal && scandalHeat < 10) ||
-        wallet < campaign.cost;
-    final costLabel = campaign.cost == 0 ? 'Ücretsiz' : '${campaign.cost}₺';
+        wallet < campaign.cost ||
+        weekFull;
+    final costLabel = weekFull
+        ? 'Hafta doldu'
+        : (campaign.cost == 0 ? 'Ücretsiz' : '${campaign.cost}₺');
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -3393,6 +4327,11 @@ class _PRCampaignCard extends ConsumerWidget {
               if (career == null) return;
               final result = await PRManager(db)
                   .runCampaign(career.id, career.currentMonth, c);
+              // Başarılı PR haftalık hakkı tüketir
+              if (result.success) {
+                ref.read(prUsedThisWeekProvider.notifier).state =
+                    ref.read(prUsedThisWeekProvider) + 1;
+              }
               ref.invalidate(walletProvider);
               ref.invalidate(groupDashboardProvider);
               ref.invalidate(memberRelationsProvider);
@@ -3417,6 +4356,538 @@ class _PRCampaignCard extends ConsumerWidget {
   }
 }
 
+// ── Sponsor kartı ──
+class _SponsorCard extends ConsumerWidget {
+  final Group group;
+  const _SponsorCard({required this.group});
+
+  Future<void> _openSponsorOffers(BuildContext context, WidgetRef ref) async {
+    final db = ref.read(databaseProvider);
+    final career = ref.read(activeCareerProvider).value;
+    if (career == null) return;
+    final gate = await PRManager(db).canGetSponsor(career.id);
+    if (!gate.ok) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(gate.reason)));
+      }
+      return;
+    }
+    final offers = await PRManager(db).generateSponsorOffers(career.id);
+    if (!context.mounted) return;
+
+    final picked =
+        await showDialog<({SponsorOffer offer, int income})>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('🤝 Sponsor Teklifleri'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: offers.map((o) {
+              final rep = o.offer.repDelta;
+              final loy = o.offer.loyaltyDelta;
+              return Card(
+                margin: const EdgeInsets.symmetric(vertical: 5),
+                child: InkWell(
+                  onTap: () => Navigator.pop(dctx, o),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${o.offer.emoji}  ${o.offer.name}',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16)),
+                        const SizedBox(height: 2),
+                        Text(o.offer.blurb,
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            _sponsorStat(
+                                '+${fmtCount(o.income)}₺/ay', AppColors.success),
+                            _sponsorStat(
+                                'İtibar ${rep >= 0 ? "+" : ""}$rep',
+                                rep >= 0 ? AppColors.success : AppColors.danger),
+                            _sponsorStat(
+                                'Fandom ${loy >= 0 ? "+" : ""}$loy',
+                                loy >= 0 ? AppColors.primary : AppColors.danger),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dctx),
+              child: const Text('Şimdilik Reddet')),
+        ],
+      ),
+    );
+    if (picked == null) return;
+
+    final res = await PRManager(db).signSponsorOffer(
+        career.id, career.currentMonth, picked.offer, picked.income);
+    ref.invalidate(groupDashboardProvider);
+    ref.invalidate(eventFeedProvider);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(res.message),
+        backgroundColor: res.success ? null : Colors.red,
+      ));
+    }
+  }
+
+  Widget _sponsorStat(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withAlpha(28),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 12, fontWeight: FontWeight.w800, color: color)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final active = group.sponsorMonthsLeft > 0;
+    return Card(
+      color: active ? Colors.teal.shade50 : AppColors.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: active
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.handshake, color: Colors.teal),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(group.sponsorName ?? 'Sponsor',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                      'Aylık +${fmtCount(group.sponsorIncome)}₺ • ${group.sponsorMonthsLeft} ay kaldı',
+                      style: const TextStyle(fontSize: 13)),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                      'En az ${PRManager.sponsorFollowerGate ~/ 1000}K takipçiyle marka teklifleri gelir. ${PRManager.sponsorDurationMonths} ay sabit aylık gelir; her marka farklı para/itibar/fandom etkisi sunar — birini seç.',
+                      style: TextStyle(fontSize: 13)),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.handshake, size: 18),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.teal,
+                          foregroundColor: Colors.white),
+                      label: const Text('Sponsor Tekliflerini Gör'),
+                      onPressed: () => _openSponsorOffers(context, ref),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+// ── Eleme: prova vitrini popup'ı ──
+class _PracticeShowcaseDialog extends StatelessWidget {
+  final PracticeShowcase showcase;
+  const _PracticeShowcaseDialog({required this.showcase});
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('🎼 Bu Hafta: "${showcase.songTitle}"'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Provada ${showcase.skillLabel} performansları değerlendirildi:',
+              style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 14),
+          _row(
+            tint: AppColors.success,
+            badge: '⭐ En İyi',
+            name: showcase.bestName,
+            image: showcase.bestImage,
+            score: showcase.bestScore,
+          ),
+          const SizedBox(height: 10),
+          _row(
+            tint: AppColors.danger,
+            badge: '😟 En Zayıf',
+            name: showcase.worstName,
+            image: showcase.worstImage,
+            score: showcase.worstScore,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Devam')),
+      ],
+    );
+  }
+
+  Widget _row({
+    required Color tint,
+    required String badge,
+    required String name,
+    required String? image,
+    required int score,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tint.withAlpha(22),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tint.withAlpha(80)),
+      ),
+      child: Row(
+        children: [
+          CharacterAvatar(
+            imagePath: image,
+            initial: name,
+            size: 44,
+            tint: tint.withAlpha(38),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(badge,
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: tint)),
+                Text(name,
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+          Text('$score',
+              style: TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w900, color: tint)),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Sosyal medya buzz kartı (twitter-vari) ──
+class _BuzzCard extends StatelessWidget {
+  final SocialPost buzz;
+  const _BuzzCard({required this.buzz});
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color tint, String tag, bool verified) = switch (buzz.postType) {
+      'fan' => (AppColors.primary, 'Hayran', false),
+      'member' => (AppColors.secondary, 'Üye', true),
+      'rival' => (Colors.orange, 'Rakip Fanı', false),
+      _ => (AppColors.danger, 'Hater', false),
+    };
+    return Card(
+      margin: const EdgeInsets.only(bottom: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: tint.withAlpha(38),
+              child: Text(buzz.avatarEmoji,
+                  style: const TextStyle(fontSize: 16)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(buzz.displayName,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 14)),
+                      ),
+                      if (verified)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 3),
+                          child: Icon(Icons.verified,
+                              size: 14, color: AppColors.accentBlue),
+                        ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: tint.withAlpha(28),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(tag,
+                            style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: tint)),
+                      ),
+                    ],
+                  ),
+                  Text(buzz.handle,
+                      style: const TextStyle(
+                          fontSize: 11, color: AppColors.textSecondary)),
+                  const SizedBox(height: 4),
+                  Text(buzz.content, style: const TextStyle(fontSize: 13)),
+                  const SizedBox(height: 6),
+                  const Row(
+                    children: [
+                      Icon(Icons.favorite_border,
+                          size: 14, color: AppColors.textSecondary),
+                      SizedBox(width: 3),
+                      Icon(Icons.mode_comment_outlined,
+                          size: 13, color: AppColors.textSecondary),
+                      SizedBox(width: 3),
+                      Icon(Icons.repeat,
+                          size: 14, color: AppColors.textSecondary),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Sosyal medya ekranı (biriken gönderiler) ──
+class SocialFeedScreen extends ConsumerWidget {
+  const SocialFeedScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final posts = ref.watch(socialPostsProvider).value ?? [];
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        title: const Text('🐦 Sosyal Medya'),
+      ),
+      body: posts.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                    'Henüz konuşulmuyorsunuz.\nHafta ilerledikçe yorumlar burada birikecek.',
+                    textAlign: TextAlign.center),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(12),
+              children: posts.map((p) => _BuzzCard(buzz: p)).toList(),
+            ),
+    );
+  }
+}
+
+// ── Başarımlar & Ödüller ekranı ──
+class AchievementsAwardsScreen extends ConsumerWidget {
+  const AchievementsAwardsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unlocked = (ref.watch(achievementsProvider).value ?? [])
+        .map((a) => a.achKey)
+        .toSet();
+    final awards = ref.watch(awardsProvider).value ?? [];
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        title: const Text('🏅 Başarımlar & Ödüller'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Text('Başarımlar (${unlocked.length}/${AchievementManager.defs.length})',
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: AchievementManager.defs.map((d) {
+              final on = unlocked.contains(d.$1);
+              return Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: on
+                      ? AppColors.primary.withAlpha(28)
+                      : AppColors.surfaceHigh,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: on ? AppColors.primary : AppColors.border),
+                ),
+                child: Text(
+                  on ? d.$2 : '🔒 ${d.$2}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: on ? AppColors.primary : AppColors.textSecondary,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 20),
+          Text('Kazanılan Ödüller (${awards.length})',
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (awards.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text(
+                  'Henüz ödül yok. Ay/yıl sonlarında ödüller burada görünecek.'),
+            )
+          else
+            ...awards.map((a) => Card(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  child: ListTile(
+                    leading: const Icon(Icons.emoji_events,
+                        color: Colors.amber, size: 30),
+                    title: Text(a.title,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('${a.monthOccurred}. ay'),
+                  ),
+                )),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Gazete küpürü popup'ı (ay sonu manşeti) ──
+class NewspaperDialog extends StatelessWidget {
+  final String headline;
+  const NewspaperDialog({super.key, required this.headline});
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Gazete görseli (assets/news/newspaper.png) — yoksa stilize kart
+          Container(
+            constraints: const BoxConstraints(maxWidth: 360),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5F0E1),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFF3A3A3A), width: 2),
+              boxShadow: const [
+                BoxShadow(color: Colors.black54, blurRadius: 14)
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // PNG varsa üstte göster
+                _NewspaperImage(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                  child: Column(
+                    children: [
+                      const Text('THE GIRLBAND TIMES',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 18,
+                              letterSpacing: 1,
+                              color: Color(0xFF1A1A1A))),
+                      const Divider(color: Color(0xFF3A3A3A), thickness: 1.5),
+                      Text(headline.toUpperCase(),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 20,
+                              height: 1.15,
+                              color: Color(0xFF1A1A1A))),
+                      const SizedBox(height: 6),
+                      const Text(
+                          'Magazin dünyası çalkalanıyor. Detaylar 3. sayfada...',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontStyle: FontStyle.italic,
+                              fontSize: 12,
+                              color: Color(0xFF444444))),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Kapat',
+                        style: TextStyle(color: Color(0xFF1A1A1A))),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Gazete PNG'si varsa gösterir; yoksa sessizce boş döner.
+class _NewspaperImage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+      child: Image.asset(
+        'assets/news/newspaper.png',
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
 // ── Akış kartı ──
 class _FeedCard extends StatelessWidget {
   final Event ev;
@@ -3428,7 +4899,7 @@ class _FeedCard extends StatelessWidget {
     final isNews = ev.category == 'news';
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
-      color: isNews ? Colors.blueGrey.shade50 : Colors.white,
+      color: isNews ? AppColors.secondary.withAlpha(28) : AppColors.surface,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -3452,7 +4923,7 @@ class _FeedCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(ev.description!,
                   style:
-                      const TextStyle(fontSize: 12, color: Colors.black87)),
+                      const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
             ],
             if (ev.resolutionChoice != null) ...[
               const SizedBox(height: 6),
@@ -3487,7 +4958,7 @@ class MembersRelationshipScreen extends ConsumerWidget {
     final relAsync = ref.watch(memberRelationsProvider);
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.deepPurple.shade200,
+        backgroundColor: AppColors.primary,
         title: const Text('Üyeler & İlişkiler'),
       ),
       body: relAsync.when(
@@ -3509,7 +4980,7 @@ class MembersRelationshipScreen extends ConsumerWidget {
                 final m = entry.value;
                 final isCenter = m.idol.id == rel.centerIdolId;
                 return Card(
-                  color: isCenter ? Colors.amber.shade50 : null,
+                  color: isCenter ? AppColors.warning.withAlpha(28) : null,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Column(
@@ -3586,7 +5057,7 @@ class MembersRelationshipScreen extends ConsumerWidget {
               child: LinearProgressIndicator(
                 value: (value / 100).clamp(0.0, 1.0),
                 minHeight: 7,
-                backgroundColor: Colors.grey.shade200,
+                backgroundColor: AppColors.surfaceHigh,
                 valueColor: AlwaysStoppedAnimation(color),
               ),
             ),
@@ -3652,7 +5123,7 @@ class _ChemistryMatrix extends StatelessWidget {
                       width: cell,
                       height: cell,
                       margin: const EdgeInsets.all(1),
-                      color: Colors.grey.shade200,
+                      color: AppColors.surfaceHigh,
                       alignment: Alignment.center,
                       child: const Text('—',
                           style: TextStyle(color: Colors.grey)),
@@ -3698,96 +5169,99 @@ class MainMenuScreen extends ConsumerWidget {
 
     return Scaffold(
       body: Container(
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Colors.pink.shade200, Colors.purple.shade100],
+            colors: [Color(0xFFEAD9FB), AppColors.background],
           ),
         ),
         child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.music_note, size: 72, color: Colors.white),
-                  const SizedBox(height: 8),
-                  const Text('GIRLBAND',
-                      style: TextStyle(
-                          fontSize: 40,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          letterSpacing: 4)),
-                  const Text('MENAJER',
-                      style: TextStyle(
-                          fontSize: 22,
-                          color: Colors.white,
-                          letterSpacing: 8)),
-                  const SizedBox(height: 40),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Column(
+              children: [
+                const Spacer(flex: 3),
+                ShaderMask(
+                  shaderCallback: (b) => const LinearGradient(
+                    colors: [AppColors.primary, AppColors.secondary],
+                  ).createShader(b),
+                  child: Text('GIRLBAND',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context)
+                          .textTheme
+                          .displayLarge
+                          ?.copyWith(color: Colors.white, letterSpacing: 6)),
+                ),
+                const Text('MENAJER',
+                    style: TextStyle(
+                        fontSize: 18,
+                        color: AppColors.textSecondary,
+                        letterSpacing: 10)),
+                const SizedBox(height: 10),
+                Text('Grubunu kur, zirveye taşı.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyLarge
+                        ?.copyWith(color: AppColors.textSecondary)),
+                const Spacer(flex: 4),
 
-                  if (hasActive)
-                    _menuButton(
-                      icon: Icons.play_arrow,
-                      label: 'Devam Et  (${career.agencyName})',
-                      color: Colors.pinkAccent,
-                      onTap: () =>
+                if (hasActive) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(54)),
+                      onPressed: () =>
                           ref.read(inGameProvider.notifier).state = true,
+                      child: Text('Devam Et — ${career.agencyName}',
+                          overflow: TextOverflow.ellipsis),
                     ),
-                  if (hasActive) const SizedBox(height: 12),
-
-                  _menuButton(
-                    icon: Icons.add,
-                    label: 'Yeni Kariyer',
-                    color: Colors.pink,
-                    onTap: () => _newCareerFlow(context, ref, hasActive),
                   ),
                   const SizedBox(height: 12),
-                  _menuButton(
-                    icon: Icons.history,
-                    label: 'Kariyer Geçmişi',
-                    color: Colors.deepPurple,
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => const CareerHistoryScreen())),
-                  ),
-                  const SizedBox(height: 12),
-                  _menuButton(
-                    icon: Icons.settings,
-                    label: 'Ayarlar',
-                    color: Colors.blueGrey,
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => const SettingsScreen())),
-                  ),
                 ],
-              ),
+                SizedBox(
+                  width: double.infinity,
+                  child: hasActive
+                      ? OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(54)),
+                          onPressed: () => _newCareerFlow(context, ref, hasActive),
+                          child: const Text('Yeni Kariyer'),
+                        )
+                      : ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(54)),
+                          onPressed: () => _newCareerFlow(context, ref, hasActive),
+                          child: const Text('Yeni Kariyer Başlat'),
+                        ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(54)),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const CareerHistoryScreen())),
+                    child: const Text('Kariyer Geçmişi'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => const SettingsScreen())),
+                  child: const Text('Ayarlar',
+                      style: TextStyle(color: AppColors.textSecondary)),
+                ),
+                const Spacer(flex: 1),
+                const SizedBox(height: 16),
+              ],
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _menuButton(
-      {required IconData icon,
-      required String label,
-      required Color color,
-      required VoidCallback onTap}) {
-    return SizedBox(
-      width: 280,
-      child: ElevatedButton.icon(
-        icon: Icon(icon),
-        label: Text(label,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14)),
-        ),
-        onPressed: onTap,
       ),
     );
   }
@@ -3795,46 +5269,94 @@ class MainMenuScreen extends ConsumerWidget {
   Future<void> _newCareerFlow(
       BuildContext context, WidgetRef ref, bool hasActive) async {
     final ctrl = TextEditingController(text: 'Yıldız Ajans');
-    final name = await showDialog<String>(
+    int budget = 20000; // varsayılan: orta
+    const diffs = [
+      ('Kolay', 50000, AppColors.success),
+      ('Orta', 20000, AppColors.accentBlue),
+      ('Zor', 10000, AppColors.danger),
+    ];
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('Yeni Kariyer'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Ajansının adını gir:'),
-            const SizedBox(height: 8),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              maxLength: 24,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
+      builder: (dctx) => StatefulBuilder(
+        builder: (dctx, setLocal) => AlertDialog(
+          title: const Text('Yeni Kariyer'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Ajansının adını gir:'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  maxLength: 24,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text('Zorluk (başlangıç bütçesi):',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                ...diffs.map((d) {
+                  final sel = budget == d.$2;
+                  return GestureDetector(
+                    onTap: () => setLocal(() => budget = d.$2),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: sel ? d.$3.withAlpha(28) : AppColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: sel ? d.$3 : AppColors.border,
+                            width: sel ? 2 : 1),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(sel ? Icons.check_circle : Icons.circle_outlined,
+                              color: sel ? d.$3 : AppColors.textSecondary,
+                              size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(d.$1,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800)),
+                          ),
+                          Text('${d.$2 ~/ 1000}.000₺',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800, color: d.$3)),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                if (hasActive)
+                  const Text(
+                      '⚠️ Mevcut aktif kariyerin sona erip geçmişe kaydedilecek.',
+                      style: TextStyle(fontSize: 12, color: Colors.orange)),
+              ],
             ),
-            if (hasActive)
-              const Text(
-                  '⚠️ Mevcut aktif kariyerin sona erip geçmişe kaydedilecek.',
-                  style: TextStyle(fontSize: 12, color: Colors.orange)),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dctx, false),
+                child: const Text('Vazgeç')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dctx, true),
+              child: const Text('Başla'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dctx),
-              child: const Text('Vazgeç')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dctx, ctrl.text),
-            child: const Text('Başla'),
-          ),
-        ],
       ),
     );
-    if (name == null) return;
+    if (ok != true) return;
     await ref
         .read(activeCareerProvider.notifier)
-        .startNewGame(agencyName: name);
+        .startNewGame(agencyName: ctrl.text, budget: budget);
     // Tüm oyun durumunu tazele
     ref.invalidate(traineeCampProvider);
     ref.invalidate(myInventoryProvider);
@@ -3858,7 +5380,7 @@ class SettingsScreen extends ConsumerWidget {
     final sound = ref.watch(soundEnabledProvider);
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.blueGrey.shade200,
+        backgroundColor: AppColors.primary,
         title: const Text('Ayarlar'),
       ),
       body: ListView(
@@ -3933,7 +5455,7 @@ class CareerHistoryScreen extends ConsumerWidget {
     final histAsync = ref.watch(careerHistoryProvider);
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.deepPurple.shade200,
+        backgroundColor: AppColors.primary,
         title: const Text('Kariyer Geçmişi'),
       ),
       body: histAsync.when(
@@ -4014,7 +5536,7 @@ class SquadManagementScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.indigo.shade200,
+        backgroundColor: AppColors.primary,
         title: const Text('Kadro Yönetimi'),
       ),
       body: dashAsync.when(
@@ -4052,12 +5574,10 @@ class SquadManagementScreen extends ConsumerWidget {
                 final canBench = members.length > minGroupSize;
                 return Card(
                   child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: Colors.pink.shade100,
-                      child: Text('$overall',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, color: Colors.pink)),
-                    ),
+                    leading: CharacterAvatar(
+                        imagePath: m.char.imagePath,
+                        initial: m.char.name,
+                        size: 46),
                     title: Row(
                       children: [
                         Flexible(
@@ -4070,7 +5590,7 @@ class SquadManagementScreen extends ConsumerWidget {
                         _fameBadge(fame),
                       ],
                     ),
-                    subtitle: Text(positionTr(m.position)),
+                    subtitle: Text('${positionTr(m.position)} • $overall OVR'),
                     trailing: OutlinedButton(
                       onPressed: !canBench
                           ? null
@@ -4116,12 +5636,8 @@ class SquadManagementScreen extends ConsumerWidget {
                   final canAdd = members.length < maxGroupSize;
                   return Card(
                     child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: Colors.grey.shade300,
-                        child: Text('$overall',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold)),
-                      ),
+                      leading: CharacterAvatar(
+                          imagePath: c.imagePath, initial: c.name, size: 46),
                       title: Row(
                         children: [
                           Flexible(
@@ -4134,7 +5650,8 @@ class SquadManagementScreen extends ConsumerWidget {
                           _fameBadge(fame),
                         ],
                       ),
-                      subtitle: Text('Şirket idolü • ${c.rarity.toUpperCase()}'),
+                      subtitle: Text(
+                          'Şirket idolü • $overall OVR • ${c.rarity.toUpperCase()}'),
                       trailing: ElevatedButton(
                         style: ElevatedButton.styleFrom(
                             backgroundColor:

@@ -10,6 +10,8 @@ import 'chemistry_calculator.dart';
 import 'group_manager.dart';
 import 'song_manager.dart';
 import 'event_engine.dart';
+import 'achievement_manager.dart';
+import 'social_manager.dart';
 
 final gameClockProvider = Provider<GameClock>((ref) {
   return GameClock(ref.watch(databaseProvider));
@@ -23,6 +25,8 @@ class GameClock {
   late final GroupManager _group;
   late final SongManager _songs;
   late final EventEngine _events;
+  late final AchievementManager _achievements;
+  late final SocialManager _social;
   final Random _random = Random();
 
   static const int monthlyTraineeCount = 5;
@@ -35,9 +39,13 @@ class GameClock {
     _group = GroupManager(db);
     _songs = SongManager(db);
     _events = EventEngine(db);
+    _achievements = AchievementManager(db);
+    _social = SocialManager(db);
   }
 
-  Future<int> startNewCareer({String agencyName = 'Yıldız Ajans'}) async {
+  Future<int> startNewCareer(
+      {String agencyName = 'Yıldız Ajans',
+      int budget = startingCapital}) async {
     // Aktif kariyer(ler)i önce arşivle, sonra kapat
     final actives = await (db.select(db.playerCareers)
           ..where((t) => t.status.equals('active')))
@@ -65,11 +73,11 @@ class GameClock {
           ),
         );
 
-    // Başlangıç sermayesini cüzdana koy
+    // Başlangıç sermayesi (zorluk seçimine göre)
     await db.into(db.currencyWallets).insert(
           CurrencyWalletsCompanion.insert(
             careerId: newCareerId,
-            fanPoints: const Value(startingCapital),
+            fanPoints: Value(budget),
           ),
         );
 
@@ -77,6 +85,13 @@ class GameClock {
     await _generator.generateRosterForCareer(newCareerId);
 
     return newCareerId;
+  }
+
+  /// Kariyeri gönüllü olarak (zaferle) bitirir: arşivler + 'ended' yapar.
+  Future<void> endCareer(int careerId) async {
+    await _group.archiveCareer(careerId);
+    await (db.update(db.playerCareers)..where((t) => t.id.equals(careerId)))
+        .write(const PlayerCareersCompanion(status: Value('ended')));
   }
 
   Future<PlayerCareer?> getActiveCareer() async {
@@ -109,11 +124,14 @@ class GameClock {
     final report = TrainingReport();
     report.isNewMonth = isNewMonth;
 
-    // ── AY SINIRI: ekonomi, eğitim, kimya, popülarite ──
+    // ── HER HAFTA: GELİŞİM (eğitim) ──
+    report.totalGain = await _training.runWeeklyTraining(currentCareer.id);
+
+    // ── AY SINIRI: ekonomi (gelir+maaş), kimya, popülarite ──
     if (isNewMonth) {
-      final monthReport =
-          await _training.runMonthlyTraining(currentCareer.id, nextMonth);
-      _copyMonthlyInto(report, monthReport);
+      final eco =
+          await _training.runMonthlyEconomy(currentCareer.id, nextMonth);
+      _copyMonthlyInto(report, eco);
 
       await _chemistry.updateMonthlyChemistry(currentCareer.id, nextMonth);
 
@@ -137,6 +155,16 @@ class GameClock {
               await _group.runYearEndAwards(currentCareer.id, nextMonth, nextYear);
           report.awardWon = award.won;
           report.awardTitle = award.title;
+
+          // Zafer: ödül kazandın VE rakibi geçtin → kariyeri taçlandırma teklifi
+          if (award.won) {
+            final g = await _group.getActiveGroup(currentCareer.id);
+            final rival = await _group
+                .rivalStatusAt((nextYear - 1) * 12 + nextMonth);
+            if (g != null && g.totalPopularity >= rival.popularity) {
+              report.victoryAvailable = true;
+            }
+          }
         }
       }
     }
@@ -153,8 +181,12 @@ class GameClock {
       report.eventHeadlines = evt.headlines;
       report.pendingDecisions = evt.pending;
 
-      // Ay sınırında düşük sadakatli üyeler ayrılabilir / grup dağılabilir
+      // Ay sınırında: önce yüksek skandal baskısı (kimya/moral/sadakat aşınır)
       if (isNewMonth) {
+        report.scandalPressure =
+            await _group.applyScandalPressure(currentCareer.id, nextMonth);
+
+        // Düşük sadakatli üyeler ayrılabilir / grup dağılabilir
         final dep = await _group.checkMemberDepartures(
             currentCareer.id, nextMonth);
         report.departedMembers = dep.departed;
@@ -166,6 +198,26 @@ class GameClock {
               await _group.checkScandalCollapse(currentCareer.id, nextMonth);
           if (scandalDead) report.groupDisbanded = true;
         }
+      }
+    }
+
+    // Başarımlar (her hafta kontrol — yeni açılanlar rapora)
+    if (!report.groupDisbanded) {
+      final absMonth = (nextYear - 1) * 12 + nextMonth;
+      report.newAchievements =
+          await _achievements.checkAndUnlock(currentCareer.id, absMonth);
+
+      // Sosyal medya: her hafta yeni yorumlar BİRİKİR (debüt sonrası)
+      final absWeek = (nextYear - 1) * 48 + (nextMonth - 1) * 4 + nextWeek;
+      await _social.generateWeeklyPosts(
+          currentCareer.id, absMonth, absWeek);
+
+      // Ay sonu: garip aylık ödüller + gazete manşeti (bazen)
+      if (isNewMonth) {
+        report.monthlyAward =
+            await _group.maybeMonthlyAward(currentCareer.id, nextMonth);
+        report.newspaperHeadline =
+            await _group.maybeNewspaperHeadline(currentCareer.id, nextMonth);
       }
     }
 
@@ -238,9 +290,9 @@ class GameClock {
     dst.totalSalaryPaid = src.totalSalaryPaid;
     dst.idolSalaryPaid = src.idolSalaryPaid;
     dst.idolSalaryDebt = src.idolSalaryDebt;
-    dst.totalGain = src.totalGain;
     dst.endingBalance = src.endingBalance;
     dst.quitCoaches = src.quitCoaches;
+    // totalGain HAFTALIK set edilir, ekonomi raporundan KOPYALANMAZ
   }
 }
 

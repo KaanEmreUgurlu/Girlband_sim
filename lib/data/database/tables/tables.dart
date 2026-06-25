@@ -211,6 +211,15 @@ class Groups extends Table {
   IntColumn get lastTourMonth => integer().nullable()();
   // Şarkı çıkarma kısıtı (mutlak ay)
   IntColumn get lastReleaseMonth => integer().nullable()();
+
+  // Sponsorluk: aktif marka anlaşması (aylık gelir, kalan ay)
+  TextColumn get sponsorName => text().nullable()();
+  IntColumn get sponsorIncome => integer().withDefault(const Constant(0))();
+  IntColumn get sponsorMonthsLeft => integer().withDefault(const Constant(0))();
+
+  // Fandom: hayran kitlesi adı + sadakati (0..100)
+  TextColumn get fandomName => text().nullable()();
+  IntColumn get fandomLoyalty => integer().withDefault(const Constant(50))();
 }
 
 @TableIndex(name: 'idx_group_members_group', columns: {#groupId})
@@ -247,6 +256,33 @@ class Albums extends Table {
   IntColumn get trackCount => integer()();
   IntColumn get avgQuality => integer()();
   IntColumn get popBoost => integer().withDefault(const Constant(0))();
+  TextColumn get concept => text().nullable()();
+}
+
+// Başarımlar (her kariyer için kilidi açılan rozetler)
+class Achievements extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  TextColumn get achKey => text()();
+  TextColumn get title => text()();
+  IntColumn get unlockedAbsMonth => integer()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {careerId, achKey}
+      ];
+}
+
+// Sosyal medya gönderileri (her hafta birikir, silinmez)
+class SocialPosts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  IntColumn get absWeek => integer()(); // sıralama anahtarı (büyük = yeni)
+  TextColumn get postType => text()(); // fan | member | rival | hater
+  TextColumn get displayName => text()();
+  TextColumn get handle => text()();
+  TextColumn get content => text()();
+  TextColumn get avatarEmoji => text()();
 }
 
 // ============================================

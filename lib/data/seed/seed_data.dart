@@ -2,16 +2,17 @@
 import 'package:drift/drift.dart';
 import '../database/app_database.dart'; 
 
-List<NamePoolCompanion> get startingNames => [
-  const NamePoolCompanion(name: Value('Elif')),
-  const NamePoolCompanion(name: Value('Zeynep')),
-  const NamePoolCompanion(name: Value('Defne')),
-  const NamePoolCompanion(name: Value('Asya')),
-  const NamePoolCompanion(name: Value('Aylin')),
-  const NamePoolCompanion(name: Value('Cemre')),
-  const NamePoolCompanion(name: Value('Duru')),
-  const NamePoolCompanion(name: Value('Ece')),
-];
+// İsim havuzu (DB'deki karakter isimleri buradan rastgele seçilir).
+List<NamePoolCompanion> get startingNames => const [
+  'Elif', 'Zeynep', 'Defne', 'Asya', 'Aylin', 'Cemre', 'Duru', 'Ece',
+  'Nehir', 'Mira', 'Lara', 'Ada', 'Eylül', 'Naz', 'İpek', 'Melis',
+  'Selin', 'Derin', 'Yağmur', 'Buse', 'Su', 'Beren', 'Ela', 'Azra',
+  'Bade', 'Maya', 'Pera', 'Rüya', 'Sena', 'Nazlı', 'Umay', 'Çağla',
+  'Damla', 'Esma', 'Gökçe', 'Hira', 'İklim', 'Kumsal', 'Leyla', 'Müge',
+  'Nisa', 'Öykü', 'Pınar', 'Reyhan', 'Şevval', 'Tuana', 'Yade', 'Ecrin',
+  'Alya', 'Beliz', 'Ceylin', 'Dila', 'Efnan', 'Feray', 'Gizem', 'Helin',
+  'Irmak', 'Jale', 'İlayda', 'Lina', 'Masal', 'Nil', 'Cansu', 'Peri',
+].map((n) => NamePoolCompanion(name: Value(n))).toList();
 
 List<TagPoolCompanion> get startingTags => [
   const TagPoolCompanion(category: Value('voice_type'), value: Value('soprano')),

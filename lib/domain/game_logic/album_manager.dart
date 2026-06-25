@@ -11,7 +11,18 @@ class AlbumManager {
   AlbumManager(this.db);
 
   static const int minTracks = 3;
-  static const int productionCost = 5000;
+  static const int baseProductionCost = 3000;
+  static const int perTrackCost = 1200;
+
+  // (key, ad) — albüm konseptleri
+  static const List<(String, String)> concepts = [
+    ('standart', 'Standart'),
+    ('konsept', 'Konsept Albüm'),
+    ('derleme', 'Hit Derlemesi'),
+  ];
+
+  static int costFor(int trackCount) =>
+      baseProductionCost + trackCount * perTrackCost;
 
   /// Albüme girmemiş yayınlanmış şarkılar (single'lar).
   Future<List<Song>> eligibleSongs(int groupId) {
@@ -28,54 +39,99 @@ class AlbumManager {
         .get();
   }
 
-  /// Albüm çıkarılabilir mi? (yeterli single + bütçe)
+  ({double pop, double sales, int rep, double follower}) _conceptMods(
+      String concept) {
+    switch (concept) {
+      case 'konsept':
+        return (pop: 0.85, sales: 0.9, rep: 6, follower: 1.0);
+      case 'derleme':
+        return (pop: 1.2, sales: 1.25, rep: -2, follower: 1.3);
+      default: // standart
+        return (pop: 1.0, sales: 1.0, rep: 0, follower: 1.0);
+    }
+  }
+
+  /// GİDER & GELİR TABLOSU (UI önizlemesi). Seçili şarkılar + konsepte göre.
+  Future<({int cost, int salesIncome, int popBoost, int followerGain})> quote(
+      int careerId, int groupId, List<int> songIds, String concept) async {
+    final all = await eligibleSongs(groupId);
+    final sel = all.where((s) => songIds.contains(s.id)).toList();
+    final totalQ = sel.fold<int>(0, (s, x) => s + (x.qualityScore ?? 0));
+    final m = _conceptMods(concept);
+    final g = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))
+        .getSingleOrNull();
+    final followers = g?.socialFollowers ?? 0;
+
+    final cost = costFor(sel.length);
+    final salesMult = (0.7 + followers / 400000.0).clamp(0.7, 2.8);
+    final salesIncome = (totalQ * 55 * m.sales * salesMult).round();
+    final popBoost = (totalQ * 1000 * m.pop).round();
+    final followerGain = (totalQ * 320 * m.follower).round();
+    return (
+      cost: cost,
+      salesIncome: salesIncome,
+      popBoost: popBoost,
+      followerGain: followerGain
+    );
+  }
+
   Future<({bool ok, String reason})> canRelease(
-      int careerId, int groupId, int cost) async {
-    final songs = await eligibleSongs(groupId);
-    if (songs.length < minTracks) {
+      int careerId, int groupId, List<int> songIds) async {
+    if (songIds.length < minTracks) {
       return (
         ok: false,
-        reason:
-            'Albüm için en az $minTracks albümsüz şarkı gerekiyor (mevcut: ${songs.length}).'
+        reason: 'Albüm için en az $minTracks şarkı seç (seçili: ${songIds.length}).'
       );
     }
     final w = await (db.select(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .getSingleOrNull();
+    final cost = costFor(songIds.length);
     if (w == null || w.fanPoints < cost) {
       return (ok: false, reason: 'Yetersiz bütçe (gerekli: $cost₺).');
     }
     return (ok: true, reason: '');
   }
 
-  /// Tüm albümsüz şarkıları tek albümde toplar ve yayınlar.
-  Future<({Album album, int popBoost, int followerGain})> releaseAlbum({
+  /// Seçili şarkılardan albüm yapar. Üretim gideri düşer, SATIŞ geliri gelir,
+  /// popülarite/takipçi artar, title track listeye geri girer.
+  Future<({Album album, int cost, int salesIncome, int popBoost, int followerGain})>
+      releaseAlbum({
     required int careerId,
     required int groupId,
     required String title,
     required int absMonth,
+    required List<int> songIds,
+    required String concept,
   }) async {
-    final songs = await eligibleSongs(groupId);
+    final all = await eligibleSongs(groupId);
+    final songs = all.where((s) => songIds.contains(s.id)).toList()
+      ..sort((a, b) => (b.qualityScore ?? 0).compareTo(a.qualityScore ?? 0));
     final tracks = songs.length;
     final totalQ = songs.fold<int>(0, (s, x) => s + (x.qualityScore ?? 0));
     final avgQ = tracks == 0 ? 0 : (totalQ / tracks).round();
+    final m = _conceptMods(concept);
+    final cost = costFor(tracks);
 
-    // Maliyeti düş
+    final factor = await GroupManager(db).currentPopGainFactor(careerId);
+    final g0 = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))
+        .getSingleOrNull();
+    final followers0 = g0?.socialFollowers ?? 0;
+    final salesMult = (0.7 + followers0 / 400000.0).clamp(0.7, 2.8);
+    final salesIncome = (totalQ * 55 * m.sales * salesMult).round();
+    final popBoost = (totalQ * 1000 * m.pop * factor).round();
+    final followerGain = (totalQ * 320 * m.follower).round();
+
+    // Kasa: -gider +satış geliri
     final w = await (db.select(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .getSingleOrNull();
     if (w != null) {
+      final newBal = (w.fanPoints - cost + salesIncome).clamp(0, 1 << 31);
       await (db.update(db.currencyWallets)
             ..where((t) => t.careerId.equals(careerId)))
-          .write(CurrencyWalletsCompanion(
-              fanPoints:
-                  Value((w.fanPoints - productionCost).clamp(0, 1 << 31))));
+          .write(CurrencyWalletsCompanion(fanPoints: Value(newBal)));
     }
-
-    // Boost: parça kalitelerinin toplamı × göreceli çarpan (rakibe yaklaşınca azalır)
-    final factor = await GroupManager(db).currentPopGainFactor(careerId);
-    final popBoost = (totalQ * 1200 * factor).round();
-    final followerGain = totalQ * 350;
 
     final albumId = await db.into(db.albums).insert(AlbumsCompanion.insert(
           groupId: groupId,
@@ -84,22 +140,23 @@ class AlbumManager {
           trackCount: tracks,
           avgQuality: avgQ,
           popBoost: Value(popBoost),
+          concept: Value(concept),
         ));
 
-    // Şarkıları albüme bağla
     for (final s in songs) {
       await (db.update(db.songs)..where((t) => t.id.equals(s.id)))
           .write(SongsCompanion(albumId: Value(albumId)));
     }
 
-    // Title track (en kaliteli) listeye geri girer
+    // Title track (en kaliteli; konsept albümde +kalite kabul edilir) re-entry
     if (songs.isNotEmpty) {
-      final title0 = songs.first; // kaliteye göre sıralı
-      final reentry = (101 - (title0.qualityScore ?? 50)).clamp(1, 40);
-      final newPeak = title0.peakChartPosition == null
+      final t0 = songs.first;
+      final effQ = ((t0.qualityScore ?? 50) + m.rep).clamp(1, 100);
+      final reentry = (101 - effQ).clamp(1, 40);
+      final newPeak = t0.peakChartPosition == null
           ? reentry
-          : (reentry < title0.peakChartPosition! ? reentry : title0.peakChartPosition!);
-      await (db.update(db.songs)..where((t) => t.id.equals(title0.id))).write(
+          : (reentry < t0.peakChartPosition! ? reentry : t0.peakChartPosition!);
+      await (db.update(db.songs)..where((t) => t.id.equals(t0.id))).write(
         SongsCompanion(
           currentChartPosition: Value(reentry),
           peakChartPosition: Value(newPeak),
@@ -107,7 +164,6 @@ class AlbumManager {
       );
     }
 
-    // Gruba popülarite + takipçi
     final g = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))
         .getSingleOrNull();
     if (g != null) {
@@ -115,11 +171,12 @@ class AlbumManager {
         GroupsCompanion(
           totalPopularity: Value(g.totalPopularity + popBoost),
           socialFollowers: Value(g.socialFollowers + followerGain),
+          reputation: Value((g.reputation + m.rep).clamp(0, 100)),
+          fandomLoyalty: Value((g.fandomLoyalty + 3).clamp(0, 100)),
         ),
       );
     }
 
-    // Akışa kaydet
     await db.into(db.events).insert(EventsCompanion.insert(
           careerId: careerId,
           groupId: Value(groupId),
@@ -127,7 +184,7 @@ class AlbumManager {
           category: const Value('pr'),
           title: 'Albüm Çıktı: $title 💿',
           description: Value(
-              '$tracks parçalık albüm (ort. kalite $avgQ) yayınlandı! Popülarite +${_fmt(popBoost)}, takipçi +${_fmt(followerGain)}.'),
+              '$tracks parçalık albüm yayınlandı! Satış +${_fmt(salesIncome)}₺, popülarite +${_fmt(popBoost)}, takipçi +${_fmt(followerGain)}.'),
           monthOccurred: absMonth,
           impactValue: Value(popBoost),
           resolved: const Value(true),
@@ -135,7 +192,13 @@ class AlbumManager {
 
     final album = (await (db.select(db.albums)..where((t) => t.id.equals(albumId)))
         .getSingleOrNull())!;
-    return (album: album, popBoost: popBoost, followerGain: followerGain);
+    return (
+      album: album,
+      cost: cost,
+      salesIncome: salesIncome,
+      popBoost: popBoost,
+      followerGain: followerGain
+    );
   }
 
   static String _fmt(int n) {

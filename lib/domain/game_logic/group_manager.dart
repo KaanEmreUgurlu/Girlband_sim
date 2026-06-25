@@ -1,4 +1,5 @@
 // Öğrenci No: 202313171033
+import 'dart:math';
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 
@@ -65,6 +66,7 @@ class GroupManager {
           careerId: careerId,
           groupName: name,
           formationMonth: month,
+          fandomName: Value('$name Fanları'),
         ));
 
     await db.batch((b) {
@@ -88,10 +90,11 @@ class GroupManager {
     return groupId;
   }
 
-  /// Eleme: bir stajyeri kadrodan çıkarır (status 'released').
+  /// Eleme: stajyeri grup adaylığından çıkarır ama YEDEK olarak tutar (silinmez).
+  /// Grup kurulduktan sonra biri ayrılırsa bu yedeklerden takviye yapılabilir.
   Future<void> eliminateIdol(int idolId) async {
     await (db.update(db.playerIdols)..where((t) => t.id.equals(idolId)))
-        .write(const PlayerIdolsCompanion(status: Value('released')));
+        .write(const PlayerIdolsCompanion(status: Value('reserve')));
   }
 
   // ---------------- İSTATİSTİK YARDIMCILARI ----------------
@@ -234,14 +237,34 @@ class GroupManager {
     // Göreceli çarpan: rakibe yaklaştıkça kazanç azalır (hareketli hedef)
     final double gainFactor = await currentPopGainFactor(careerId);
 
-    int delta =
-        (((power * 400 * mult) + songBonus + starBonus) * gainFactor).round();
+    // İTİBAR & SKANDAL çarpanı: yüksek itibar büyütür, skandal kısar/küçültür
+    final double repFactor = 0.6 + g.reputation / 100.0; // 0.6..1.6
+    final double scandalFactor = g.scandalHeat >= 80
+        ? 0.3
+        : g.scandalHeat >= 50
+            ? 0.7
+            : 1.0;
+
+    int delta = (((power * 400 * mult) + songBonus + starBonus) *
+            gainFactor *
+            repFactor *
+            scandalFactor)
+        .round();
     if (delta < 0) delta = 0;
 
-    final newPop = g.totalPopularity + delta;
+    int newPop = g.totalPopularity + delta;
+    int newFollowers = g.socialFollowers;
+
+    // Düşük itibar ya da yüksek skandal → fan kaçışı (takipçi + popülarite erir)
+    if (g.reputation < 40 || g.scandalHeat > 60) {
+      newPop = (newPop * 0.97).round();
+      newFollowers = (newFollowers * 0.95).round();
+    }
+
     await (db.update(db.groups)..where((t) => t.id.equals(g.id))).write(
       GroupsCompanion(
         totalPopularity: Value(newPop),
+        socialFollowers: Value(newFollowers),
         fanbaseSize: Value(newPop * 10),
       ),
     );
@@ -500,6 +523,9 @@ class GroupManager {
         .getSingleOrNull();
     if (existing != null) return;
 
+    // Yedekten gruba katılınca tekrar aktif olur
+    await (db.update(db.playerIdols)..where((t) => t.id.equals(idolId)))
+        .write(const PlayerIdolsCompanion(status: Value('active')));
     await db.into(db.groupMembers).insert(GroupMembersCompanion.insert(
           groupId: groupId,
           idolId: idolId,
@@ -508,7 +534,7 @@ class GroupManager {
         ));
   }
 
-  /// Üyeyi gruptan çıkarıp YEDEĞE alır (idol şirkette aktif kalır, kovulmaz).
+  /// Üyeyi gruptan çıkarıp YEDEĞE alır (silinmez, kadroya geri çağrılabilir).
   /// Aktif üye 3'ün altına düşecekse engeller ve false döner.
   Future<bool> benchMember(int groupId, int idolId, int month) async {
     final active = await (db.select(db.groupMembers)
@@ -520,6 +546,121 @@ class GroupManager {
     if (row.isEmpty) return false;
     await (db.update(db.groupMembers)..where((t) => t.id.equals(row.first.id)))
         .write(GroupMembersCompanion(leaveMonth: Value(month)));
+    await (db.update(db.playerIdols)..where((t) => t.id.equals(idolId)))
+        .write(const PlayerIdolsCompanion(status: Value('reserve')));
+    return true;
+  }
+
+  /// Skandal ısısı yüksekse (>=80) grup gerilir: her ay kimya, moral ve sadakat
+  /// aşınır. Düşen kimya çatışma krizlerini, düşen sadakat üye kaçışını besler.
+  /// Baskı uygulandıysa true döner (UI uyarısı için).
+  final Random _awardRng = Random();
+
+  /// Ay sonu garip ödülü (~%35). Duruma göre uygun ödülü seçer, 'award'
+  /// kategorili olay olarak kaydeder ve başlığını döner (Başarımlar&Ödüller).
+  Future<String?> maybeMonthlyAward(int careerId, int month) async {
+    final g = await getActiveGroup(careerId);
+    if (g == null) return null;
+    if (_awardRng.nextDouble() > 0.35) return null;
+
+    final candidates = <String>[];
+    if (g.socialFollowers >= 50000) candidates.add('🚀 Ayın Çıkış Yapan Grubu');
+    if (g.scandalHeat >= 40) candidates.add('🌶️ Ayın En Çok Konuşulanı');
+    if (g.reputation >= 60) candidates.add('✨ Ayın Saygın Grubu');
+    if (g.fandomLoyalty >= 60) candidates.add('💜 En Sadık Fandom Ödülü');
+    candidates.addAll([
+      '🎤 Ayın Karaoke Şampiyonu',
+      '📸 En Çok Selfie Çeken Grup',
+      '🍕 Stüdyoda En Çok Pizza Yiyen Grup',
+      '😴 En Çok Uyuyakalan Idol Grubu',
+      '🎁 Ayın Sürpriz Ödülü',
+    ]);
+    final title = candidates[_awardRng.nextInt(candidates.length)];
+
+    await db.into(db.events).insert(EventsCompanion.insert(
+          careerId: careerId,
+          groupId: Value(g.id),
+          eventType: 'monthly_award',
+          category: const Value('award'),
+          title: title,
+          description: Value('$month. ay ödülü: $title'),
+          monthOccurred: month,
+          resolved: const Value(true),
+        ));
+    return title;
+  }
+
+  /// Ay sonu gazete manşeti (~%45). Gruba dair manşet üretir → UI gazete popup.
+  Future<String?> maybeNewspaperHeadline(int careerId, int month) async {
+    final g = await getActiveGroup(careerId);
+    if (g == null) return null;
+    if (_awardRng.nextDouble() > 0.45) return null;
+
+    final grup = g.groupName;
+    final pool = <String>[];
+    if (g.scandalHeat >= 60) {
+      pool.addAll([
+        '$grup SKANDAL DALGASINDA: Magazin yıkıldı!',
+        'GÜNDEM SARSILDI: $grup hakkında şok iddialar',
+        'PERDE ARKASI: $grup\'ta gerilim tırmanıyor',
+      ]);
+    }
+    if (g.reputation >= 70) {
+      pool.addAll([
+        '$grup ZİRVEDE: Eleştirmenler tek ses',
+        'BAŞARI ÖYKÜSÜ: $grup sektörü sallıyor',
+      ]);
+    }
+    if (g.socialFollowers >= 200000) {
+      pool.add('FENOMEN: $grup sosyal medyayı ele geçirdi');
+    }
+    pool.addAll([
+      '$grup hayranlarını yine şaşırttı',
+      'KULİS: $grup için büyük planlar konuşuluyor',
+      '$grup\'ın yeni adımı merakla bekleniyor',
+    ]);
+    return pool[_awardRng.nextInt(pool.length)];
+  }
+
+  Future<bool> applyScandalPressure(int careerId, int month) async {
+    final g = await getActiveGroup(careerId);
+    if (g == null || g.scandalHeat < 80) return false;
+
+    // Fandom da skandaldan etkilenir (sadakat düşer)
+    await (db.update(db.groups)..where((t) => t.id.equals(g.id))).write(
+        GroupsCompanion(
+            fandomLoyalty: Value((g.fandomLoyalty - 8).clamp(0, 100))));
+
+    final members = await (db.select(db.groupMembers)
+          ..where((t) => t.groupId.equals(g.id) & t.leaveMonth.isNull()))
+        .get();
+    final ids = members.map((m) => m.idolId).toList();
+
+    // Moral + sadakat aşınması
+    for (final idolId in ids) {
+      final idol = await (db.select(db.playerIdols)
+            ..where((t) => t.id.equals(idolId)))
+          .getSingleOrNull();
+      if (idol == null) continue;
+      await (db.update(db.playerIdols)..where((t) => t.id.equals(idolId)))
+          .write(PlayerIdolsCompanion(
+        mood: Value((idol.mood - 4).clamp(0, 100)),
+        loyalty: Value((idol.loyalty - 3).clamp(0, 100)),
+      ));
+    }
+
+    // Kimya aşınması (tüm çiftler) → çatışma krizini besler
+    if (ids.length >= 2) {
+      final rels = await (db.select(db.chemistryRelations)
+            ..where((t) => t.idolAId.isIn(ids) & t.idolBId.isIn(ids)))
+          .get();
+      for (final r in rels) {
+        await (db.update(db.chemistryRelations)
+              ..where((t) => t.id.equals(r.id)))
+            .write(ChemistryRelationsCompanion(
+                chemistryScore: Value((r.chemistryScore - 5).clamp(-100, 100))));
+      }
+    }
     return true;
   }
 
@@ -701,7 +842,7 @@ class GroupManager {
           careerId: careerId,
           groupId: Value(g.id),
           eventType: 'award_won',
-          category: const Value('pr'),
+          category: const Value('award'),
           title: '🏆 YILIN GRUBU: ${g.groupName}!',
           description: const Value(
               'Tebrikler! Grubun yılın en iyisi seçildi. Popülarite +300K, takipçi +50K, itibar +10.'),

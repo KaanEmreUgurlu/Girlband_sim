@@ -3,7 +3,13 @@
     "allow": [
       "Bash(flutter analyze *)",
       "Bash(dart run *)",
-      "Bash(flutter build *)"
+      "Bash(flutter build *)",
+      "Bash(cd \"C:\\\\Users\\\\kaane\\\\Downloads\" && echo \"=== FILE SIZES ===\" && wc -l _screens_extract/screens/*.dart _theme_extract/theme/*.dart)",
+      "Bash(python -)",
+      "Bash(mkdir -p /tmp/gbchars)",
+      "Bash(unzip -o \"Girlband karakterler.zip\" -d /tmp/gbchars)",
+      "Read(//tmp/**)",
+      "Bash(cd \"C:/FlutterProjects/GirlbandSim/girlband_sim\" && mkdir -p assets/idols && cp /tmp/gbchars/\"Girlband karakterler\"/*.png assets/idols/ && ls assets/idols | sort -n | head -5 && echo \"...\" && ls assets/idols | wc -l && echo \"files copied\")"
     ]
   }
 }

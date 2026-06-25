@@ -503,6 +503,24 @@ class SongManager {
       );
     }
 
+    // ŞARKI → İDOL geri bildirimi: hit moral+ (gelişim hızlanır, mood eğitimi
+    // etkiler), flop moral- (gelişim yavaşlar). Sosyal medya tepkisi gibi.
+    final int moodDelta =
+        flops ? -10 : (rawQ >= 65 ? 7 : (rawQ >= 50 ? 3 : -3));
+    final members = await (db.select(db.groupMembers)
+          ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
+        .get();
+    for (final m in members) {
+      final idol = await (db.select(db.playerIdols)
+            ..where((t) => t.id.equals(m.idolId)))
+          .getSingleOrNull();
+      if (idol == null) continue;
+      await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
+          .write(PlayerIdolsCompanion(
+        mood: Value((idol.mood + moodDelta).clamp(0, 100)),
+      ));
+    }
+
     // Skandal kontrolü — NEVROTIKLIK riski artırır, ÖZDISIPLIN azaltır
     final scandalMult = (1 + (big5.neuroticism - 50) / 100.0) *
         (1 - (big5.conscientiousness - 50) / 200.0);
@@ -601,11 +619,20 @@ class SongManager {
               t.currentChartPosition.isSmallerOrEqualValue(100)))
         .get();
 
-    int total = 0;
+    // Sıra ne kadar yüksekse o kadar çok stream (yukarıdaki şarkı katlanır gelir)
+    int base = 0;
     for (final s in songs) {
-      total += (_monthlyStreams(s.currentChartPosition ?? 100) * 0.008).round();
+      final pos = s.currentChartPosition ?? 100;
+      base += (101 - pos) * 35; // YÜKSELTİLDİ (#1 ≈ 3500/ay)
     }
-    return total;
+    // İtibar çarpanı (0.6..1.6) ve skandal cezası
+    final repMult = 0.6 + group.reputation / 100.0;
+    final scandalMult = group.scandalHeat >= 80
+        ? 0.4
+        : group.scandalHeat >= 50
+            ? 0.75
+            : 1.0;
+    return (base * repMult * scandalMult).round();
   }
 
   Future<int> computeMonthlySongPopBonus(int careerId) async {
@@ -641,12 +668,17 @@ class SongManager {
               db.groupMembers.leaveMonth.isNull()))
         .get();
 
-    int total = 0;
+    int base = 0;
     for (final row in rows) {
       final char = row.readTable(db.generatedCharacters);
-      total += _salaryByRarity(char.rarity);
+      base += _salaryByRarity(char.rarity);
     }
-    return total;
+    // BÜYÜDÜKÇE GİDER ARTAR: ünlü idoller daha pahalı. Takipçi + popülariteye
+    // göre maaş çarpanı (1.0 → ~3.0). Oyun ilerledikçe kolaylaşmasın diye.
+    final double growthMult = 1.0 +
+        (group.socialFollowers / 400000.0) +
+        (group.totalPopularity / 1500000.0);
+    return (base * growthMult.clamp(1.0, 4.0)).round();
   }
 
   Future<List<Song>> getSongsForGroup(int groupId) {
@@ -658,8 +690,11 @@ class SongManager {
 
   // ── Grafik üretimi ─────────────────────────────────────────────────────────
 
-  static const List<String> _rivalSongTitles = [
-    'Eclipse', 'Rising Star', 'Phantom Beat'
+  // Rakip (Manifesto) şarkı havuzu — zamanla yeni şarkılar çıkarsın diye rotasyon
+  static const List<String> _rivalSongPool = [
+    'Eclipse', 'Rising Star', 'Phantom Beat', 'Supernova', 'Crown',
+    'Wildfire', 'Diamond Hour', 'Echo Chamber', 'Last Dance', 'Vertigo',
+    'Adrenaline', 'Mirror', 'Gravity', 'Obsidian', 'Skyfall',
   ];
   static const List<String> _fakeGroups = [
     'AURORA', 'STELLA5', 'CHERRY WAVE', 'MIRAE', 'BLOOM',
@@ -684,14 +719,6 @@ class SongManager {
     final rivalName = rivalStatus.name;
     final rivalPop = rivalStatus.popularity;
 
-    final rBase =
-        (rivalPop > 2200000) ? 1 : (rivalPop > 2000000) ? 2 : 4;
-    final rivalSlots = {
-      rBase: _rivalSongTitles[0],
-      rBase + 3: _rivalSongTitles[1],
-      rBase + 8: _rivalSongTitles[2],
-    };
-
     final group = await _activeGroup(careerId);
     final String ourGroupName = group != null
         ? (await (db.select(db.groups)
@@ -699,59 +726,76 @@ class SongManager {
                 .getSingleOrNull())
             ?.groupName ?? 'Grubun'
         : '';
-    final Map<int, String> ourSlots = {};
+
+    // Slot tabanlı yerleştirme: ÖNCE bizim şarkılarımız (gerçek sırada),
+    // sonra rakip, sonra deko gruplar. Böylece #1 şarkımız gerçekten #1 görünür.
+    final slots = <int, ChartEntry>{};
+    int freeFrom(int start) {
+      for (int p = start; p <= 20; p++) {
+        if (!slots.containsKey(p)) return p;
+      }
+      for (int p = start - 1; p >= 1; p--) {
+        if (!slots.containsKey(p)) return p;
+      }
+      return -1;
+    }
+
+    // 1) Bizim şarkılar — gerçek chart pozisyonunda (önceliğimiz var)
     if (group != null) {
       final songs = await (db.select(db.songs)
             ..where((t) =>
                 t.groupId.equals(group.id) &
-                t.currentChartPosition.isSmallerOrEqualValue(20)))
+                t.currentChartPosition.isSmallerOrEqualValue(20))
+            ..orderBy([(t) => OrderingTerm(expression: t.currentChartPosition)]))
           .get();
       for (final s in songs) {
-        if (s.currentChartPosition != null) {
-          ourSlots[s.currentChartPosition!] = s.title;
-        }
+        final desired = s.currentChartPosition!;
+        final p = slots.containsKey(desired) ? freeFrom(desired) : desired;
+        if (p < 1) continue;
+        slots[p] = ChartEntry(
+          rank: p, title: s.title, groupName: ourGroupName,
+          isOurs: true, isRival: false,
+          approxStreams: (101 - p) * 800,
+        );
       }
     }
 
+    // 2) Rakip şarkılar — haftaya göre rotasyonlu 3 başlık, boş üst slotlara
+    final rRng = Random(seedKey * 7 + 3);
+    final rivalTitles = [..._rivalSongPool]..shuffle(rRng);
+    final rBase = (rivalPop > 2200000) ? 1 : (rivalPop > 2000000) ? 2 : 3;
+    final rivalTargets = [rBase, rBase + 3, rBase + 8];
+    for (int i = 0; i < 3; i++) {
+      final p = freeFrom(rivalTargets[i].clamp(1, 20));
+      if (p < 1) continue;
+      slots[p] = ChartEntry(
+        rank: p, title: rivalTitles[i % rivalTitles.length],
+        groupName: rivalName, isOurs: false, isRival: true,
+        approxStreams: (101 - p) * 800 * 3,
+      );
+    }
+
+    // 3) Kalan slotları deko gruplarla doldur (haftalık rotasyon)
     final rng = Random(seedKey * 31337 + 7);
     final usedGroups = <int>{};
     final usedTitles = <int>{};
-
-    int nextGroupIdx() {
+    int nextIdx(List list, Set<int> used) {
       int i;
-      do { i = rng.nextInt(_fakeGroups.length); }
-      while (usedGroups.contains(i) && usedGroups.length < _fakeGroups.length);
-      usedGroups.add(i);
-      return i;
-    }
-
-    int nextTitleIdx() {
-      int i;
-      do { i = rng.nextInt(_fakeTitles.length); }
-      while (usedTitles.contains(i) && usedTitles.length < _fakeTitles.length);
-      usedTitles.add(i);
+      do { i = rng.nextInt(list.length); }
+      while (used.contains(i) && used.length < list.length);
+      used.add(i);
       return i;
     }
 
     final entries = <ChartEntry>[];
     for (int pos = 1; pos <= 20; pos++) {
-      if (rivalSlots.containsKey(pos)) {
-        entries.add(ChartEntry(
-          rank: pos, title: rivalSlots[pos]!, groupName: rivalName,
-          isOurs: false, isRival: true,
-          approxStreams: (101 - pos) * 800 * 3,
-        ));
-      } else if (ourSlots.containsKey(pos)) {
-        entries.add(ChartEntry(
-          rank: pos, title: ourSlots[pos]!, groupName: ourGroupName,
-          isOurs: true, isRival: false,
-          approxStreams: (101 - pos) * 800,
-        ));
+      if (slots.containsKey(pos)) {
+        entries.add(slots[pos]!);
       } else {
-        final gi = nextGroupIdx();
-        final ti = nextTitleIdx();
         entries.add(ChartEntry(
-          rank: pos, title: _fakeTitles[ti], groupName: _fakeGroups[gi],
+          rank: pos,
+          title: _fakeTitles[nextIdx(_fakeTitles, usedTitles)],
+          groupName: _fakeGroups[nextIdx(_fakeGroups, usedGroups)],
           isOurs: false, isRival: false,
           approxStreams: (101 - pos) * 800 * (rng.nextInt(4) + 1),
         ));
@@ -805,12 +849,6 @@ class SongManager {
     );
   }
 
-  // Aylık gelir hesabı (ay sınırında çağrılır) — snapshot bazlı.
-  int _monthlyStreams(int? pos) {
-    if (pos == null || pos > 100) return 0;
-    return (101 - pos) * 800;
-  }
-
   // Haftalık biriken stream (sadece görsel totalStreams için).
   int _weeklyStreams(int? pos) {
     if (pos == null || pos > 100) return 0;
@@ -833,11 +871,13 @@ class SongManager {
   }
 
   int _salaryByRarity(String rarity) {
+    // Başlangıç dengesi: debüt sonrası ilk aylarda gelir düşük olduğundan
+    // taban maaşlar düşük tutuldu; growthMult ile büyüdükçe artar.
     switch (rarity) {
-      case 'legendary': return 1500;
-      case 'epic':      return 800;
-      case 'rare':      return 500;
-      default:          return 300;
+      case 'legendary': return 1100;
+      case 'epic':      return 650;
+      case 'rare':      return 400;
+      default:          return 240; // common
     }
   }
 }

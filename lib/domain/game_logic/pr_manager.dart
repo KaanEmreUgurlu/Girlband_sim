@@ -5,6 +5,24 @@ import 'package:flutter/material.dart';
 import '../../data/database/app_database.dart';
 import 'event_engine.dart';
 
+/// Sponsor teklifi şablonu (havuzdan rastgele 3'ü oyuncuya sunulur).
+class SponsorOffer {
+  final String name;
+  final String emoji;
+  final int incomeBase; // takipçiyle ölçeklenir
+  final int repDelta; // imzalanınca itibar değişimi
+  final int loyaltyDelta; // imzalanınca fandom sadakat değişimi
+  final String blurb;
+  const SponsorOffer({
+    required this.name,
+    required this.emoji,
+    required this.incomeBase,
+    required this.repDelta,
+    required this.loyaltyDelta,
+    required this.blurb,
+  });
+}
+
 /// Oyuncunun parayla başlatabildiği PR / sosyal medya kampanyaları.
 class PRCampaign {
   final String key;
@@ -54,13 +72,15 @@ class PRManager {
     PRCampaign(
       key: 'ad_deal',
       name: 'Reklam Anlaşması',
-      description: 'Bir markayla reklam çek. Hızlı gelir ama imaj biraz ticarileşir.',
+      description: 'Bir markayla reklam çek. Hızlı gelir ama her seferinde imaj aşınır.',
       cost: 0,
       icon: Icons.handshake,
       color: Colors.green,
-      effect: EventEffect(money: 3500, followers: 4000, reputation: -2),
-      backfireChance: 0.10,
-      backfireEffect: EventEffect(money: 1500, reputation: -6, scandalHeat: 8),
+      // Gelir düşürüldü + itibar maliyeti arttı: sık yapınca itibar düşer,
+      // takipçi/gelir erir (haftalık 2 PR limitiyle birlikte sınırsız para biter).
+      effect: EventEffect(money: 2000, followers: 2000, reputation: -5),
+      backfireChance: 0.12,
+      backfireEffect: EventEffect(money: 800, reputation: -10, scandalHeat: 10),
     ),
     PRCampaign(
       key: 'fan_meeting',
@@ -122,6 +142,151 @@ class PRManager {
       needsScandal: true,
     ),
   ];
+
+  static const int sponsorDurationMonths = 6;
+  static const int sponsorFollowerGate = 200000; // ilk sponsor için min takipçi
+
+  /// Havuz: 7 marka şablonu. incomeBase aylık gelir tabanı (takipçiyle ölçeklenir),
+  /// repDelta/loyaltyDelta imzalanınca bir kez uygulanır.
+  static const List<SponsorOffer> sponsorPool = [
+    SponsorOffer(
+        name: 'VoltEnerji',
+        emoji: '⚡',
+        incomeBase: 14000,
+        repDelta: -12,
+        loyaltyDelta: -6,
+        blurb: 'Tartışmalı enerji içeceği. Çok para, ama imaj zedeler.'),
+    SponsorOffer(
+        name: 'NovaCola',
+        emoji: '🥤',
+        incomeBase: 10000,
+        repDelta: -6,
+        loyaltyDelta: -2,
+        blurb: 'Dev gazlı içecek markası. Bol para, hafif imaj riski.'),
+    SponsorOffer(
+        name: 'PixelPhone',
+        emoji: '📱',
+        incomeBase: 7000,
+        repDelta: 0,
+        loyaltyDelta: 0,
+        blurb: 'Teknoloji devi. Dengeli ve güvenli bir anlaşma.'),
+    SponsorOffer(
+        name: 'GlowUp Kozmetik',
+        emoji: '💄',
+        incomeBase: 5500,
+        repDelta: 3,
+        loyaltyDelta: 4,
+        blurb: 'Genç kozmetik markası. Orta gelir, fandom sever.'),
+    SponsorOffer(
+        name: 'StarSnack',
+        emoji: '🍫',
+        incomeBase: 4500,
+        repDelta: 2,
+        loyaltyDelta: 9,
+        blurb: 'Fan favorisi atıştırmalık. Az para ama fandom bayılır.'),
+    SponsorOffer(
+        name: 'Lumina Moda',
+        emoji: '👗',
+        incomeBase: 3500,
+        repDelta: 8,
+        loyaltyDelta: 4,
+        blurb: 'Prestijli moda evi. Düşük gelir, yüksek itibar.'),
+    SponsorOffer(
+        name: 'AuraParfüm',
+        emoji: '🌸',
+        incomeBase: 2500,
+        repDelta: 12,
+        loyaltyDelta: 5,
+        blurb: 'Lüks parfüm markası. Az para, çok itibar prestiji.'),
+  ];
+
+  /// Sponsor teklifi alınabilir mi? (200K takipçi + aktif anlaşma yok)
+  Future<({bool ok, String reason})> canGetSponsor(int careerId) async {
+    final group = await (db.select(db.groups)
+          ..where((t) =>
+              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..limit(1))
+        .getSingleOrNull();
+    if (group == null) return (ok: false, reason: 'Önce bir grup kur.');
+    if (group.sponsorMonthsLeft > 0) {
+      return (
+        ok: false,
+        reason:
+            'Aktif sponsorun var (${group.sponsorName}, ${group.sponsorMonthsLeft} ay kaldı).'
+      );
+    }
+    if (group.socialFollowers < sponsorFollowerGate) {
+      return (
+        ok: false,
+        reason:
+            'Sponsor ilgisi için en az ${sponsorFollowerGate ~/ 1000}K takipçi gerekiyor (mevcut: ${group.socialFollowers ~/ 1000}K).'
+      );
+    }
+    return (ok: true, reason: '');
+  }
+
+  /// Havuzdan rastgele 3 teklif üretir; gelir takipçiye göre ölçeklenir.
+  Future<List<({SponsorOffer offer, int income})>> generateSponsorOffers(
+      int careerId) async {
+    final group = await (db.select(db.groups)
+          ..where((t) =>
+              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..limit(1))
+        .getSingleOrNull();
+    final followers = group?.socialFollowers ?? 0;
+    final scale = (followers / sponsorFollowerGate).clamp(1.0, 6.0);
+    final pool = [...sponsorPool]..shuffle(_rng);
+    return pool.take(3).map((o) {
+      final income = (o.incomeBase * scale).round();
+      return (offer: o, income: income);
+    }).toList();
+  }
+
+  /// Seçilen sponsor teklifini imzalar.
+  Future<PRResult> signSponsorOffer(
+      int careerId, int month, SponsorOffer offer, int income) async {
+    final group = await (db.select(db.groups)
+          ..where((t) =>
+              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..limit(1))
+        .getSingleOrNull();
+    if (group == null) {
+      return const PRResult(success: false, message: 'Önce bir grup kur.');
+    }
+    if (group.sponsorMonthsLeft > 0) {
+      return PRResult(
+          success: false,
+          message: 'Zaten aktif sponsorun var (${group.sponsorName}).');
+    }
+    await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
+      GroupsCompanion(
+        sponsorName: Value(offer.name),
+        sponsorIncome: Value(income),
+        sponsorMonthsLeft: const Value(sponsorDurationMonths),
+        reputation: Value((group.reputation + offer.repDelta).clamp(0, 100)),
+        fandomLoyalty:
+            Value((group.fandomLoyalty + offer.loyaltyDelta).clamp(0, 100)),
+      ),
+    );
+    final repStr = offer.repDelta == 0
+        ? ''
+        : ' • İtibar ${offer.repDelta > 0 ? "+" : ""}${offer.repDelta}';
+    await db.into(db.events).insert(EventsCompanion.insert(
+          careerId: careerId,
+          groupId: Value(group.id),
+          eventType: 'sponsor_signed',
+          category: const Value('pr'),
+          title: 'Sponsor Anlaşması: ${offer.name} ${offer.emoji}',
+          description: Value(
+              '${offer.name} ile $sponsorDurationMonths aylık anlaşma! Aylık +$income₺$repStr.'),
+          monthOccurred: month,
+          resolved: const Value(true),
+        ));
+    return PRResult(
+        success: true,
+        message:
+            '${offer.name} ile anlaştın! $sponsorDurationMonths ay aylık +$income₺$repStr.');
+  }
 
   /// Kampanyayı çalıştırır. Bütçe yetmezse success=false döner.
   Future<PRResult> runCampaign(int careerId, int month, PRCampaign c) async {

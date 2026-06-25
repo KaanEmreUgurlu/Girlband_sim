@@ -3,6 +3,9 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 
+/// assets/idols klasöründeki karakter görseli sayısı (1.png .. N.png).
+const int idolImageCount = 45;
+
 class CharacterGenerator {
   final AppDatabase db;
   final Random _random = Random();
@@ -141,9 +144,14 @@ class CharacterGenerator {
       // İddia: gerçek YATKINLIĞA göre, %30 ters köşe
       final claim = _buildClaim(primary);
 
+      // Rastgele karakter görseli (assets/idols/1..45.png). Her üretimde farklı
+      // atanır → her kariyerde/elde farklı resimler farklı karakterlere gelir.
+      final imagePath = 'assets/idols/${_random.nextInt(idolImageCount) + 1}.png';
+
       newRoster.add(GeneratedCharactersCompanion.insert(
         careerId: careerId,
         name: name,
+        imagePath: Value(imagePath),
         cohortMonth: Value(cohortMonth),
         rarity: tier.rarityName,
         voiceType: Value(voice),

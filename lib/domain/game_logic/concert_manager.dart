@@ -16,11 +16,44 @@ class ConcertManager {
   final AppDatabase db;
   ConcertManager(this.db);
 
-  static const int popThreshold = 200000;
-  static const int followerThreshold = 200000;
-  static const int hitSongsRequired = 2;
+  static const int followerThreshold = 500000;
+  static const int hitSongsRequired = 5;
   static const int hitChartPosition = 10;
   static const int tourCooldown = 3; // ay
+
+  // Konser boyutları: küçük=güvenli az gelir, büyük=çok gelir+yorgunluk+koşul
+  static const List<ConcertSize> concertSizes = [
+    ConcertSize(
+        key: 'kulup',
+        label: 'Kulüp Sahnesi',
+        emoji: '🎵',
+        incomeMult: 0.55,
+        popMult: 0.5,
+        fatigue: 8,
+        followerGate: 0,
+        cost: 3000,
+        blurb: 'Küçük mekan. Az gider/gelir, güvenli başlangıç.'),
+    ConcertSize(
+        key: 'salon',
+        label: 'Salon Konseri',
+        emoji: '🎤',
+        incomeMult: 1.0,
+        popMult: 1.0,
+        fatigue: 13,
+        followerGate: 150000,
+        cost: 14000,
+        blurb: 'Orta ölçek (150K takipçi). Gider yüksek; itibar düşükse zarar edebilirsin.'),
+    ConcertSize(
+        key: 'arena',
+        label: 'Arena Şovu',
+        emoji: '🏟️',
+        incomeMult: 2.0,
+        popMult: 1.8,
+        fatigue: 22,
+        followerGate: 1000000,
+        cost: 60000,
+        blurb: 'Dev prodüksiyon (1M takipçi). Büyük gider; sadece büyük gruplar kâr eder.'),
+  ];
 
   // ── Uygunluk ────────────────────────────────────────────────────────────────
   Future<ConcertEligibility> checkEligibility(int careerId) async {
@@ -35,9 +68,8 @@ class ConcertManager {
     }
 
     final hits = await _hitSongCount(group.id);
-    final unlocked = hits >= hitSongsRequired ||
-        group.totalPopularity >= popThreshold ||
-        group.socialFollowers >= followerThreshold;
+    final unlocked =
+        hits >= hitSongsRequired || group.socialFollowers >= followerThreshold;
 
     return ConcertEligibility(
       unlocked: unlocked,
@@ -46,12 +78,14 @@ class ConcertManager {
       followers: group.socialFollowers,
       reason: unlocked
           ? 'Sahneye çıkmaya hazırsın!'
-          : 'Açılış için: $hitSongsRequired hit şarkı VEYA 200K popülarite VEYA 200K takipçi.',
+          : 'Açılış için: $hitSongsRequired hit şarkı VEYA 500K takipçi gerekiyor.',
     );
   }
 
   // ── Konser ──────────────────────────────────────────────────────────────────
-  Future<ConcertResult> holdConcert(int careerId, int month) async {
+  Future<ConcertResult> holdConcert(int careerId, int month,
+      {ConcertSize? size}) async {
+    final sz = size ?? concertSizes[1]; // varsayılan: salon
     final group = await _activeGroup(careerId);
     if (group == null) {
       return const ConcertResult(success: false, message: 'Grup yok.');
@@ -64,36 +98,60 @@ class ConcertManager {
       return const ConcertResult(
           success: false, message: 'Bu ay zaten konser verdin. Gelecek ay tekrar dene.');
     }
+    if (group.socialFollowers < sz.followerGate) {
+      return ConcertResult(
+          success: false,
+          message:
+              '${sz.label} için en az ${sz.followerGate ~/ 1000}K takipçi gerekiyor.');
+    }
 
     final repMult = 0.7 + group.reputation / 150.0;
-    int income = (3000 +
-            group.socialFollowers * 0.15 +
-            group.totalPopularity * 0.008)
+    // Fandom sadakati bilet gelirini etkiler (0.7 → 1.37)
+    final fanMult = 0.7 + group.fandomLoyalty / 150.0;
+    // Skandal bilet satışını vurur: yüksek skandal → boş koltuklar
+    final scandalMult = group.scandalHeat >= 80
+        ? 0.45
+        : group.scandalHeat >= 50
+            ? 0.7
+            : 1.0;
+    int gross = (1000 +
+            group.socialFollowers * 0.05 +
+            group.totalPopularity * 0.0025)
         .round();
-    income = (income * repMult).round().clamp(0, 150000);
+    gross = (gross * repMult * fanMult * scandalMult * sz.incomeMult)
+        .round()
+        .clamp(0, 220000);
+    // NET = hasılat - prodüksiyon gideri (itibar/skandal kötüyse zarar olabilir)
+    final net = gross - sz.cost;
 
     // Popülarite kazancı rakibe yaklaştıkça azalır
     final factor = await GroupManager(db).currentPopGainFactor(careerId);
-    final popGain = (40000 * factor).round();
+    final popGain = (40000 * factor * sz.popMult).round();
+    final followerGain = (5000 * sz.popMult).round();
 
-    await _addMoney(careerId, income);
+    await _addMoney(careerId, net);
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
       GroupsCompanion(
         totalPopularity: Value(group.totalPopularity + popGain),
-        socialFollowers: Value(group.socialFollowers + 5000),
+        socialFollowers: Value(group.socialFollowers + followerGain),
         reputation: Value((group.reputation + 3).clamp(0, 100)),
+        fandomLoyalty: Value((group.fandomLoyalty + 4).clamp(0, 100)),
         lastConcertMonth: Value(month),
       ),
     );
-    await _adjustMembers(group.id, mood: 5, loyalty: 1, fatigue: 12);
+    await _adjustMembers(group.id, mood: 5, loyalty: 1, fatigue: sz.fatigue);
 
-    await _logEvent(careerId, group.id, month, 'concert', 'Konser Verildi! 🎤',
-        'Sahne ışıkları altında harika bir gece. Gelir: +$income₺, popülarite +${_fmt(popGain)}');
+    final netStr = net >= 0 ? '+$net₺' : '$net₺ (ZARAR)';
+    await _logEvent(careerId, group.id, month, 'concert',
+        '${sz.label} Verildi! ${sz.emoji}',
+        'Hasılat $gross₺ - Gider ${sz.cost}₺ = Net $netStr. Popülarite +${_fmt(popGain)}');
 
     return ConcertResult(
         success: true,
-        income: income,
-        message: 'Konser başarılı! +$income₺ • Popülarite +${_fmt(popGain)} • Moral +5');
+        income: net,
+        message: net >= 0
+            ? '${sz.label} başarılı! Net +$net₺ (hasılat $gross₺ - gider ${sz.cost}₺) • Popülarite +${_fmt(popGain)}'
+            : '${sz.label} ZARAR etti! Net $net₺ (hasılat $gross₺ < gider ${sz.cost}₺). İtibar/skandal gelirini düşürdü.');
   }
 
   // ── Tur ───────────────────────────────────────────────────────────────────
@@ -115,11 +173,12 @@ class ConcertManager {
     }
 
     final repMult = 0.7 + group.reputation / 150.0;
-    int income = (10000 +
-            group.socialFollowers * 0.4 +
-            group.totalPopularity * 0.03)
+    final fanMult = 0.7 + group.fandomLoyalty / 150.0;
+    int income = (3000 +
+            group.socialFollowers * 0.12 +
+            group.totalPopularity * 0.008)
         .round();
-    income = (income * repMult).round().clamp(0, 600000);
+    income = (income * repMult * fanMult).round().clamp(0, 180000);
 
     final factor = await GroupManager(db).currentPopGainFactor(careerId);
     final popGain = (200000 * factor).round();
@@ -130,6 +189,7 @@ class ConcertManager {
         totalPopularity: Value(group.totalPopularity + popGain),
         socialFollowers: Value(group.socialFollowers + 25000),
         reputation: Value((group.reputation + 6).clamp(0, 100)),
+        fandomLoyalty: Value((group.fandomLoyalty + 6).clamp(0, 100)),
         lastTourMonth: Value(month),
       ),
     );
@@ -206,6 +266,29 @@ class ConcertManager {
           resolved: const Value(true),
         ));
   }
+}
+
+class ConcertSize {
+  final String key;
+  final String label;
+  final String emoji;
+  final double incomeMult;
+  final double popMult;
+  final int fatigue;
+  final int followerGate;
+  final int cost; // sahne/prodüksiyon gideri
+  final String blurb;
+  const ConcertSize({
+    required this.key,
+    required this.label,
+    required this.emoji,
+    required this.incomeMult,
+    required this.popMult,
+    required this.fatigue,
+    required this.followerGate,
+    required this.cost,
+    required this.blurb,
+  });
 }
 
 class ConcertEligibility {

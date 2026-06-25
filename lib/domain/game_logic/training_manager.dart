@@ -12,89 +12,36 @@ class TrainingManager {
   final AppDatabase db;
   TrainingManager(this.db);
 
-  /// Bir ay ilerlerken çağrılır. Eğitim özetini döndürür (UI'da gösterilebilir).
-  Future<TrainingReport> runMonthlyTraining(int careerId, int month) async {
-    final report = TrainingReport();
+  /// HER HAFTA çağrılır — sadece GELİŞİM (eğitim). Para/maaş yok.
+  /// Tutulan koçlar tüm aktif idolleri eğitir; yorgunluk/moral haftalık işler.
+  /// Bu ayki toplam gelişimi döndürür.
+  Future<int> runWeeklyTraining(int careerId) async {
+    int totalGain = 0;
 
-    // 1) Bütçeyi al
-    final wallet = await (db.select(db.currencyWallets)
-          ..where((w) => w.careerId.equals(careerId)))
-        .getSingleOrNull();
-    if (wallet == null) return report;
-    int balance = wallet.fanPoints;
-
-    // --- GELİR: yayın (debut öncesi) + stream (debut sonrası) ---
-    final songMgr = SongManager(db);
-    final streamIncome = await songMgr.computeMonthlyStreamIncome(careerId);
-    if (streamIncome > 0) {
-      // Grup varsa stream geliri; broadcast gelirini tamamen geçer
-      balance += streamIncome;
-      report.broadcastIncome = streamIncome;
-      report.isStreamIncome = true;
-    } else {
-      final income = await _computeBroadcastIncome(careerId);
-      balance += income;
-      report.broadcastIncome = income;
-    }
-
-    // --- GİDER: idol maaşları (sadece aktif gruptaki üyeler) ---
-    final idolSalary = await songMgr.computeIdolSalaries(careerId);
-    if (idolSalary > 0) {
-      if (balance >= idolSalary) {
-        balance -= idolSalary;
-        report.idolSalaryPaid = idolSalary;
-      } else {
-        report.idolSalaryPaid = balance;
-        report.idolSalaryDebt = idolSalary - balance;
-        balance = 0;
-      }
-    }
-
-    // 2) Tutulan koçlar
     final hiredCoaches = await (db.select(db.coaches)
           ..where((c) => c.careerId.equals(careerId) & c.isHired.equals(true)))
         .get();
-    if (hiredCoaches.isEmpty) {
-      // Koç tutulmasa bile yayın geliri kasaya işlenmeli.
-      await (db.update(db.currencyWallets)
-            ..where((w) => w.careerId.equals(careerId)))
-          .write(CurrencyWalletsCompanion(fanPoints: Value(balance)));
-      report.endingBalance = balance;
-      return report;
-    }
 
-    // 3) Şirketteki aktif idoller + karakter verileri (join)
     final rows = await (db.select(db.playerIdols).join([
       innerJoin(db.generatedCharacters,
           db.generatedCharacters.id.equalsExp(db.playerIdols.characterId))
     ])..where(db.playerIdols.careerId.equals(careerId) &
             db.playerIdols.status.equals('active')))
         .get();
-
     final idols = rows
         .map((r) => (
               idol: r.readTable(db.playerIdols),
               char: r.readTable(db.generatedCharacters),
             ))
         .toList();
+    if (idols.isEmpty) return 0;
 
-    // Birikecek güncellemeleri idol bazında topla (tek yazma için)
     final Map<int, _IdolDelta> deltas = {};
     _IdolDelta deltaFor(int idolId) =>
         deltas.putIfAbsent(idolId, () => _IdolDelta());
 
-    // 4) Her koç için: maaş öde, sonra herkese eğit
+    // Koçlar eğitir (maaş YOK — maaş aylık ödenir)
     for (final coach in hiredCoaches) {
-      if (balance < coach.monthlySalary) {
-        // Bütçe yetmiyor → koç işten ayrılır, bu ay eğitmez
-        await (db.update(db.coaches)..where((c) => c.id.equals(coach.id)))
-            .write(const CoachesCompanion(isHired: Value(false)));
-        report.quitCoaches.add(coach.name);
-        continue;
-      }
-      balance -= coach.monthlySalary;
-      report.totalSalaryPaid += coach.monthlySalary;
-
       for (final e in idols) {
         final gain = _computeGain(coach, e.idol, e.char);
         if (gain <= 0) continue;
@@ -113,27 +60,20 @@ class TrainingManager {
             d.revealRap = true;
             break;
         }
-        d.fatigue += 4; // her seans biraz yorar
-        report.totalGain += gain;
+        d.fatigue += 3; // haftalık eğitim yorgunluğu
+        totalGain += gain;
       }
     }
 
-    // 5) Aylık doğal dinlenme (-10 fatigue) + eğitim yorgunluğu, sonra yaz
+    // Haftalık dinlenme (-3) + eğitim yorgunluğu + moral, sonra yaz
     for (final e in idols) {
       final d = deltas[e.idol.id];
       final idol = e.idol;
-
-      // fatigue: önce dinlenme, sonra eğitim yorgunluğu, 0..100 sınırla
-      int newFatigue = idol.fatigue - 10 + (d?.fatigue ?? 0);
-      newFatigue = newFatigue.clamp(0, 100);
-
-      // BIG5 — Nevrotiklik ruh halini yönetir.
-      // Dinlenmişse moral artar, aşırı yorgunsa düşer; nevrotikte düşüş büyür.
+      int newFatigue = (idol.fatigue - 3 + (d?.fatigue ?? 0)).clamp(0, 100);
       final int newMood =
           _computeMood(idol.mood, newFatigue, e.char.neuroticism);
 
       if (d == null) {
-        // Sadece dinlenme + ruh hali değişti
         await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
             .write(PlayerIdolsCompanion(
           fatigue: Value(newFatigue),
@@ -151,7 +91,6 @@ class TrainingManager {
         mood: Value(newMood),
       ));
 
-      // Yetenek açma bayrakları generated_characters üzerinde
       final reveal = GeneratedCharactersCompanion(
         isVocalRevealed:
             d.revealVocal ? const Value(true) : const Value.absent(),
@@ -164,11 +103,85 @@ class TrainingManager {
           .write(reveal);
     }
 
-    // 6) Bütçeyi güncelle
+    return totalGain;
+  }
+
+  /// AY SINIRINDA çağrılır — GELİR + MAAŞLAR. Eğitim yok (o haftalık).
+  Future<TrainingReport> runMonthlyEconomy(int careerId, int month) async {
+    final report = TrainingReport();
+
+    final wallet = await (db.select(db.currencyWallets)
+          ..where((w) => w.careerId.equals(careerId)))
+        .getSingleOrNull();
+    if (wallet == null) return report;
+    int balance = wallet.fanPoints;
+
+    // --- GELİR: stream (debut sonrası) yoksa yayın (debut öncesi) ---
+    final songMgr = SongManager(db);
+    final streamIncome = await songMgr.computeMonthlyStreamIncome(careerId);
+    if (streamIncome > 0) {
+      balance += streamIncome;
+      report.broadcastIncome = streamIncome;
+      report.isStreamIncome = true;
+    } else {
+      final income = await _computeBroadcastIncome(careerId);
+      balance += income;
+      report.broadcastIncome = income;
+    }
+
+    // --- GELİR: aktif sponsorluk (her ay sabit, süre dolunca biter) ---
+    final group = await (db.select(db.groups)
+          ..where((g) =>
+              g.careerId.equals(careerId) & g.status.equals('active'))
+          ..limit(1))
+        .getSingleOrNull();
+    if (group != null && group.sponsorMonthsLeft > 0) {
+      balance += group.sponsorIncome;
+      report.sponsorIncome = group.sponsorIncome;
+      final left = group.sponsorMonthsLeft - 1;
+      await (db.update(db.groups)..where((g) => g.id.equals(group.id))).write(
+        GroupsCompanion(
+          sponsorMonthsLeft: Value(left),
+          // Anlaşma bitince sponsor temizlenir
+          sponsorName: left <= 0 ? const Value(null) : Value(group.sponsorName),
+          sponsorIncome: left <= 0 ? const Value(0) : Value(group.sponsorIncome),
+          // Ticari imaj: küçük itibar maliyeti
+          reputation: Value((group.reputation - 1).clamp(0, 100)),
+        ),
+      );
+    }
+
+    // --- GİDER: idol maaşları (sadece aktif gruptaki üyeler) ---
+    final idolSalary = await songMgr.computeIdolSalaries(careerId);
+    if (idolSalary > 0) {
+      if (balance >= idolSalary) {
+        balance -= idolSalary;
+        report.idolSalaryPaid = idolSalary;
+      } else {
+        report.idolSalaryPaid = balance;
+        report.idolSalaryDebt = idolSalary - balance;
+        balance = 0;
+      }
+    }
+
+    // --- GİDER: koç maaşları (ödeyemezsen koç ayrılır) ---
+    final hiredCoaches = await (db.select(db.coaches)
+          ..where((c) => c.careerId.equals(careerId) & c.isHired.equals(true)))
+        .get();
+    for (final coach in hiredCoaches) {
+      if (balance < coach.monthlySalary) {
+        await (db.update(db.coaches)..where((c) => c.id.equals(coach.id)))
+            .write(const CoachesCompanion(isHired: Value(false)));
+        report.quitCoaches.add(coach.name);
+        continue;
+      }
+      balance -= coach.monthlySalary;
+      report.totalSalaryPaid += coach.monthlySalary;
+    }
+
     await (db.update(db.currencyWallets)
           ..where((w) => w.careerId.equals(careerId)))
         .write(CurrencyWalletsCompanion(fanPoints: Value(balance)));
-
     report.endingBalance = balance;
     return report;
   }
@@ -195,13 +208,13 @@ class TrainingManager {
     return baseBroadcast + bonus; // ~800..1500₺/ay
   }
 
-  /// Yorgunluk ve nevrotikliğe göre yeni ruh hali (0..100).
+  /// Yorgunluk ve nevrotikliğe göre yeni ruh hali (0..100). HAFTALIK ölçek.
   int _computeMood(int mood, int fatigue, int neuroticism) {
     int delta;
     if (fatigue >= 70) {
-      delta = -6; // aşırı çalışma
+      delta = -3; // aşırı çalışma
     } else if (fatigue <= 35) {
-      delta = 4; // dinlenmiş ve mutlu
+      delta = 2; // dinlenmiş ve mutlu
     } else {
       delta = 1;
     }
@@ -260,6 +273,37 @@ class TrainingManager {
     if (gain > room) gain = room;
     return gain;
   }
+
+  static const int vacationCost = 2000;
+
+  /// Tatil/Mola: parayla tüm aktif idollerin yorgunluğunu düşürür, moralini
+  /// ve sadakatini toparlar. (ok, reason) döner.
+  Future<({bool ok, String reason})> giveVacation(int careerId) async {
+    final w = await (db.select(db.currencyWallets)
+          ..where((t) => t.careerId.equals(careerId)))
+        .getSingleOrNull();
+    if (w == null || w.fanPoints < vacationCost) {
+      return (ok: false, reason: 'Yetersiz bütçe (gerekli: $vacationCost₺).');
+    }
+    await (db.update(db.currencyWallets)
+          ..where((t) => t.careerId.equals(careerId)))
+        .write(CurrencyWalletsCompanion(
+            fanPoints: Value(w.fanPoints - vacationCost)));
+
+    final idols = await (db.select(db.playerIdols)
+          ..where((t) =>
+              t.careerId.equals(careerId) & t.status.equals('active')))
+        .get();
+    for (final idol in idols) {
+      await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
+          .write(PlayerIdolsCompanion(
+        fatigue: Value((idol.fatigue - 50).clamp(0, 100)),
+        mood: Value((idol.mood + 15).clamp(0, 100)),
+        loyalty: Value((idol.loyalty + 3).clamp(0, 100)),
+      ));
+    }
+    return (ok: true, reason: '');
+  }
 }
 
 class _IdolDelta {
@@ -290,4 +334,15 @@ class TrainingReport {
   // Yıl sonu ödülü
   bool awardWon = false;
   String awardTitle = '';
+  // Yüksek skandal baskısı uygulandı mı (>=80)
+  bool scandalPressure = false;
+  // Zafer: rakibi geçtin + ödül kazandın → kariyeri taçlandırma teklifi
+  bool victoryAvailable = false;
+  // Yeni açılan başarımlar (başlıklar)
+  List<String> newAchievements = [];
+  // Bu ay sponsordan gelen gelir
+  int sponsorIncome = 0;
+  // Ay sonu garip ödülü (varsa) ve gazete manşeti (varsa)
+  String? monthlyAward;
+  String? newspaperHeadline;
 }
