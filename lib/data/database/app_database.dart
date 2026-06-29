@@ -26,7 +26,9 @@ part 'app_database.g.dart';
   Songs,
   Albums,
   Achievements,
+  GlobalAchievements,
   SocialPosts,
+  Transactions,
   CardPacks,
   PackPoolItems,
   Coaches,
@@ -69,6 +71,7 @@ class AppDatabase extends _$AppDatabase {
       b.deleteWhere(events, (_) => const Constant(true));
       b.deleteWhere(achievements, (_) => const Constant(true));
       b.deleteWhere(socialPosts, (_) => const Constant(true));
+      b.deleteWhere(transactions, (_) => const Constant(true));
       b.deleteWhere(songs, (_) => const Constant(true));
       b.deleteWhere(albums, (_) => const Constant(true));
       b.deleteWhere(groupMembers, (_) => const Constant(true));
@@ -90,7 +93,7 @@ LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dbFolder = await getApplicationDocumentsDirectory();
     // Şema değişti (cohortMonth eklendi) → temiz başlasın diye dosya adı v4.
-    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v17.sqlite'));
+    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v20.sqlite'));
     return NativeDatabase.createInBackground(file);
   });
 }

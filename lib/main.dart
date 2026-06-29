@@ -14,6 +14,8 @@ import 'domain/game_logic/pr_manager.dart';
 import 'domain/game_logic/concert_manager.dart';
 import 'domain/game_logic/album_manager.dart';
 import 'domain/game_logic/achievement_manager.dart';
+import 'domain/game_logic/global_achievement_manager.dart';
+import 'domain/game_logic/social_manager.dart';
 import 'domain/game_logic/training_manager.dart';
 import 'domain/game_logic/game_clock.dart';
 import 'theme/app_theme.dart';
@@ -22,7 +24,8 @@ import 'theme/widgets.dart';
 // --- ELEME AKIŞI ---
 // 50 adaydan 20 zorunlu seçim → her ay max 2 eleme → 6 kişide grup kurulur.
 const int kRecruitTarget = 20;
-const int kGroupSize = 6;
+const int kElimTarget = 10; // elemede inilecek sayı (sonra 6'sı seçilir)
+const int kGroupSize = 6; // gruba seçilecek nihai kadro
 const int kElimPerMonth = 2;
 
 // Bu ay kaç idol elendi (ay başında sıfırlanır)
@@ -32,6 +35,36 @@ final eliminatedThisMonthProvider =
 // PR haftalık limit: her hafta en fazla 2 PR aksiyonu (hafta başında sıfırlanır)
 const int kPrPerWeek = 2;
 final prUsedThisWeekProvider = StateProvider<int>((ref) => 0);
+
+// Reklam anlaşması: AYLIK 3 hak (ay başında sıfırlanır). 1. hak doğrudan para,
+// 2. ve 3. haklar ödüllü reklam izlemesi gerektirir (AdMob — Play Store sürümü).
+const int kAdDealsPerMonth = 3;
+final adDealsUsedThisMonthProvider = StateProvider<int>((ref) => 0);
+
+// Tatil/mola AYLIK 1 hak (ay başında sıfırlanır)
+final vacationUsedThisMonthProvider = StateProvider<bool>((ref) => false);
+
+// İlk kez yeni kariyere başlayınca "Nasıl Oynanır?" otomatik gösterildi mi
+// (oturum içi; her uygulama açılışında en fazla 1 kez).
+final onboardingShownProvider = StateProvider<bool>((ref) => false);
+
+// Oynanış ipuçları (oynadıkça ara ara pop-up olarak çıkar)
+const List<String> kGameTips = [
+  'Bekleyen bir karar varsa haftaya geçemezsin — Sosyal sekmesinden yanıtla.',
+  'Şarkı çıkarmak ekibi yorar. Yorgunluk 80\'i geçince yeni şarkı çıkamazsın; tatil ver.',
+  'İtibarın düşük, skandalın yüksekse konser ZARAR edebilir. Önce itibarı toparla.',
+  'Bir üyenin morali çok düşerse ayrılmak ister. Detayından "Birebir İlgi" ile moral ver.',
+  'Reklam anlaşması ayda 3 hak: ilki direkt para, diğerleri reklam izleme ister.',
+  'Büyüdükçe "prestij vergisi" tüm masrafları artırır — gelirini gidere göre planla.',
+  'Albümde kaliteli single\'ları topla; hit albüm "Yılın Grubu" için şart.',
+  'Sponsor seçerken sadece parayı değil, itibar ve fandom etkisini de düşün.',
+  'Cüzdana dokunarak Mali Geçmiş\'i açıp paranın nereye gittiğini görebilirsin.',
+  'Fandom sadakati yüksekse konser bileti daha çok satar; skandal onu düşürür.',
+  'Rakip bir üyeni transfer etmek isterse maaş zammı ya da ilişkiyle tutabilirsin.',
+  'Tatil ekibin tamamını dinlendirir ama ayda 1 hakkın var — idareli kullan.',
+];
+final tipIndexProvider = StateProvider<int>((ref) => 0);
+final lastTipAbsWeekProvider = StateProvider<int>((ref) => -99);
 
 // --- ŞARKI TÜRLERİ ---
 const List<String> kSongGenres = [
@@ -381,6 +414,54 @@ final achievementsProvider =
   return AchievementManager(db).getForCareer(career.id);
 });
 
+// Prestij vergisi çarpanı (takipçi+popülariteyle masraflar artar)
+final costMultProvider = Provider.autoDispose<double>((ref) {
+  final g = ref.watch(groupDashboardProvider).value?.group;
+  if (g == null) return 1.0;
+  return GroupManager.costMultiplierFor(g.socialFollowers, g.totalPopularity);
+});
+
+// İdol maaş dökümü (grup sekmesi)
+final salaryBreakdownProvider = FutureProvider.autoDispose<
+    ({
+      List<({String name, String rarity, int base, int bonus, int total})> rows,
+      double growthMult,
+      int total
+    })>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final career = ref.watch(activeCareerProvider).value;
+  if (career == null) {
+    return (
+      rows: <({String name, String rarity, int base, int bonus, int total})>[],
+      growthMult: 1.0,
+      total: 0
+    );
+  }
+  return SongManager(db).idolSalaryBreakdown(career.id);
+});
+
+// Genel (kalıcı) başarımlar — ana menüde, kariyerler-üstü
+final globalAchievementsProvider =
+    FutureProvider.autoDispose<Set<String>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  return GlobalAchievementManager(db).unlockedKeys();
+});
+
+// Mali işlem geçmişi (en yeni ay üstte)
+final transactionsProvider =
+    FutureProvider.autoDispose<List<Transaction>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final career = ref.watch(activeCareerProvider).value;
+  if (career == null) return [];
+  return (db.select(db.transactions)
+        ..where((t) => t.careerId.equals(career.id))
+        ..orderBy([
+          (t) => drift.OrderingTerm.desc(t.absMonth),
+          (t) => drift.OrderingTerm.desc(t.id)
+        ]))
+      .get();
+});
+
 // Kazanılan ödüller (kategori 'award' olaylar — yıllık + aylık garip ödüller)
 final awardsProvider =
     FutureProvider.autoDispose<List<Event>>((ref) async {
@@ -436,7 +517,7 @@ String _phaseLabel(String phase, int companyCount) {
     case 'recruiting':
       return 'Seçmeler: $companyCount/$kRecruitTarget';
     case 'elimination':
-      return 'Eleme: $companyCount → $kGroupSize';
+      return 'Eleme: $companyCount → $kElimTarget';
     default:
       return 'Şirket: $companyCount';
   }
@@ -624,13 +705,31 @@ class _GameScaffold extends ConsumerWidget {
         ref.watch(coachPoolProvider).value?.where((c) => c.isHired).length ?? 0;
     final season = seasonForMonth(career.currentMonth);
 
+    // İlk kez yepyeni bir kariyere başlandıysa rehberi otomatik aç (1 kez/oturum)
+    final isFreshCareer = career.phase == 'recruiting' &&
+        companyCount == 0 &&
+        career.currentWeek == 1 &&
+        career.currentMonth == 1 &&
+        career.currentYear == 1;
+    if (isFreshCareer && !ref.read(onboardingShownProvider)) {
+      // NOT: state'i build sırasında DEĞİL, frame sonrası değiştir (Riverpod
+      // build sırasında provider mutasyonunu yasaklar → aksi halde hata verir).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        if (ref.read(onboardingShownProvider)) return;
+        ref.read(onboardingShownProvider.notifier).state = true;
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const HowToPlayScreen()));
+      });
+    }
+
     // Zaman atlama kilidi
     String? advanceBlock;
     if (career.phase == 'recruiting' && companyCount < kRecruitTarget) {
       advanceBlock =
           '$kRecruitTarget kişi seçmeden zaman atlayamazsın (şu an $companyCount).';
     } else if (career.phase == 'elimination' &&
-        companyCount > kGroupSize &&
+        companyCount > kElimTarget &&
         career.currentWeek == 4 &&
         elimThisMonth < kElimPerMonth) {
       advanceBlock =
@@ -663,13 +762,21 @@ class _GameScaffold extends ConsumerWidget {
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 18)),
               ),
-              Row(
-                children: [
-                  const Icon(Icons.account_balance_wallet, size: 18),
-                  const SizedBox(width: 4),
-                  Text('$wallet ₺',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                ],
+              Builder(
+                builder: (bctx) => InkWell(
+                  onTap: () => Navigator.of(bctx).push(MaterialPageRoute(
+                      builder: (_) => const FinanceHistoryScreen())),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.account_balance_wallet, size: 18),
+                      const SizedBox(width: 4),
+                      Text('$wallet ₺',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(width: 2),
+                      const Icon(Icons.history, size: 14),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -710,15 +817,37 @@ class _GameScaffold extends ConsumerWidget {
               },
             ),
             Builder(
-              builder: (ctx) => IconButton(
+              builder: (ctx) {
+                final pendingBlock =
+                    (ref.watch(pendingEventsProvider).value?.length ?? 0) > 0;
+                return IconButton(
                 icon: Icon(Icons.fast_forward,
-                    color: advanceBlock != null ? Colors.white38 : null),
-                tooltip: advanceBlock ?? 'Sonraki Hafta',
+                    color: (advanceBlock != null || pendingBlock)
+                        ? Colors.white38
+                        : null),
+                tooltip: advanceBlock ??
+                    (pendingBlock ? 'Önce bekleyen kararı yanıtla' : 'Sonraki Hafta'),
                 onPressed: () async {
                   // Kilit: seçme/eleme tamamlanmadan zaman atlanamaz
                   if (advanceBlock != null) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                         SnackBar(content: Text(advanceBlock)));
+                    return;
+                  }
+                  // Kilit: bekleyen karar varsa önce ona tepki verilmeli
+                  // (eventler kaybolmasın — önce çöz, sonra ilerle).
+                  final pendingNow =
+                      ref.read(pendingEventsProvider).value?.length ?? 0;
+                  if (pendingNow > 0) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                      content: Text(
+                          '🔔 $pendingNow karar bekliyor. İlerlemeden önce yanıtla.'),
+                      action: SnackBarAction(
+                        label: 'GÖR',
+                        onPressed: () =>
+                            DefaultTabController.of(ctx).animateTo(5),
+                      ),
+                    ));
                     return;
                   }
                   // ctx, DefaultTabController'ın ALTINDA → animateTo güvenli
@@ -735,9 +864,12 @@ class _GameScaffold extends ConsumerWidget {
 
                   // Her hafta PR hakkı tazelenir
                   ref.read(prUsedThisWeekProvider.notifier).state = 0;
-                  // Ay sınırında eleme hakkı tazelenir
+                  // Ay sınırında eleme hakkı + reklam anlaşması hakkı tazelenir
                   if (report?.isNewMonth ?? false) {
                     ref.read(eliminatedThisMonthProvider.notifier).state = 0;
+                    ref.read(adDealsUsedThisMonthProvider.notifier).state = 0;
+                    ref.read(vacationUsedThisMonthProvider.notifier).state =
+                        false;
                   }
 
                   ref.invalidate(traineeCampProvider);
@@ -754,6 +886,7 @@ class _GameScaffold extends ConsumerWidget {
                   ref.invalidate(memberRelationsProvider);
                   ref.invalidate(albumsProvider);
                   ref.invalidate(eligibleSongCountProvider);
+                  ref.invalidate(transactionsProvider);
 
                   // Eleme aşamasında ara sıra "prova vitrini" popup'ı
                   if (career.phase == 'elimination' &&
@@ -823,6 +956,53 @@ class _GameScaffold extends ConsumerWidget {
                       );
                     }
 
+                    // ANA HEDEF tamamlandı → büyük kazanma popup'ı
+                    if (report.careerGoalReached) {
+                      showDialog(
+                        context: ctx,
+                        builder: (dctx) => AlertDialog(
+                          title: const Text('🎉 OYUNU KAZANDIN!',
+                              style: TextStyle(color: Colors.amber)),
+                          content: const Text(
+                              'Bir kariyerde TÜM kariyer başarımlarını açtın — ana hedef tamamlandı!\n\n'
+                              'Efsane bir menajersin. İstersen bu kariyeri sürdürebilir ya da yeni bir kariyerle genel başarımları kovalayabilirsin.'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dctx),
+                              child: const Text('Muhteşem!'),
+                            ),
+                          ],
+                        ),
+                      );
+                    } else if (report.newGlobalAchievements.isNotEmpty) {
+                      // Genel (kalıcı) başarım açıldı
+                      showDialog(
+                        context: ctx,
+                        builder: (dctx) => AlertDialog(
+                          title: const Text('🌟 Genel Başarım Açıldı!'),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: report.newGlobalAchievements
+                                .map((t) => Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 3),
+                                      child: Text('• $t',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700)),
+                                    ))
+                                .toList(),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dctx),
+                              child: const Text('Harika!'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
                     // Ay sonu gazete küpürü manşeti
                     if (report.newspaperHeadline != null) {
                       showDialog(
@@ -832,12 +1012,12 @@ class _GameScaffold extends ConsumerWidget {
                       );
                     }
 
-                    // Aylık garip ödül
+                    // Aylık garip ödül → trophy popup
                     if (report.monthlyAward != null) {
-                      messenger.showSnackBar(SnackBar(
-                        content: Text('🏅 Ödül kazandın: ${report.monthlyAward}'),
-                        duration: const Duration(seconds: 4),
-                      ));
+                      showDialog(
+                        context: ctx,
+                        builder: (dctx) => _AwardDialog(title: report.monthlyAward!),
+                      );
                     }
 
                     // ZAFER: rakibi geçtin + ödül → kariyeri taçlandır teklifi
@@ -904,6 +1084,26 @@ class _GameScaffold extends ConsumerWidget {
                       );
                     }
 
+                    // Morali 20 altına düşen üye(ler) → uyarı popup'ı
+                    if (report.lowMoraleWarnings.isNotEmpty) {
+                      showDialog(
+                        context: ctx,
+                        builder: (dctx) => AlertDialog(
+                          title: const Text('😞 Moral Uyarısı'),
+                          content: Text(
+                              '${report.lowMoraleWarnings.join(", ")} morali çok düşük! '
+                              'İlgilenmen gerek — tatil ver, moral ver ya da başarı getir. '
+                              'Yoksa "ayrılmak istiyorum" diyebilirler.'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dctx),
+                              child: const Text('Anladım'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
                     // Yeni başarım açıldıysa kutla
                     if (report.newAchievements.isNotEmpty) {
                       showDialog(
@@ -936,51 +1136,69 @@ class _GameScaffold extends ConsumerWidget {
                     final pendingStr = report.pendingDecisions > 0
                         ? ' 🔔 ${report.pendingDecisions} karar bekliyor'
                         : '';
-                    final sponsorStr = report.sponsorIncome > 0
-                        ? ' • Sponsor: +${report.sponsorIncome}₺'
-                        : '';
                     final scandalStr = report.scandalPressure
                         ? ' ⚠️ Skandal baskısı: grup geriliyor!'
                         : '';
 
-                    String msg;
                     if (report.isNewMonth) {
-                      // Ay sınırı: ekonomi raporu
-                      final quit = report.quitCoaches.isEmpty
-                          ? ''
-                          : ' | Ayrılan koç: ${report.quitCoaches.join(", ")}';
-                      final incomeLabel =
-                          report.isStreamIncome ? 'Stream' : 'Yayın';
-                      final debtStr = report.idolSalaryDebt > 0
-                          ? ' ⚠️ Borç: ${report.idolSalaryDebt}₺'
-                          : '';
-                      final idolStr = report.idolSalaryPaid > 0
-                          ? ' • Idol: -${report.idolSalaryPaid}₺'
-                          : '';
-                      msg =
-                          '🗓️ Yeni ay! $incomeLabel: +${report.broadcastIncome}₺$sponsorStr • Koç: -${report.totalSalaryPaid}₺$idolStr$debtStr • Kasa: ${report.endingBalance}₺$quit$pendingStr$scandalStr';
+                      // Ay sınırı: gelir/gider tablosu POPUP
+                      showDialog(
+                        context: ctx,
+                        builder: (dctx) =>
+                            _MonthlyReportDialog(report: report),
+                      );
                     } else {
-                      // Normal hafta: kısa özet
+                      // Normal hafta: kısa snackbar özeti
                       final headline = report.eventHeadlines.isNotEmpty
                           ? report.eventHeadlines.first
                           : 'Sakin bir hafta.';
-                      msg = '$headline$pendingStr$scandalStr';
-                    }
+                      final msg = '$headline$pendingStr$scandalStr';
+                      messenger.showSnackBar(SnackBar(
+                        content: Text(msg),
+                        duration: const Duration(seconds: 4),
+                        action: report.pendingDecisions > 0
+                            ? SnackBarAction(
+                                label: 'GÖR',
+                                onPressed: () => tabController.animateTo(5),
+                              )
+                            : null,
+                      ));
 
-                    messenger.showSnackBar(SnackBar(
-                      content: Text(msg),
-                      duration: const Duration(seconds: 4),
-                      action: report.pendingDecisions > 0
-                          ? SnackBarAction(
-                              label: 'GÖR',
-                              onPressed: () => tabController.animateTo(5),
-                            )
-                          : null,
-                    ));
+                      // İPUCU: sakin haftalarda, ~3 haftada bir, bekleyen
+                      // karar yokken ipucu pop-up'ı (görsellik + rehberlik).
+                      final cur = ref.read(activeCareerProvider).value;
+                      if (cur != null &&
+                          report.pendingDecisions == 0 &&
+                          ctx.mounted) {
+                        final curAbsWeek = absWeekOf(cur);
+                        final lastTip = ref.read(lastTipAbsWeekProvider);
+                        if (curAbsWeek - lastTip >= 3 &&
+                            Random().nextDouble() < 0.6) {
+                          final idx = ref.read(tipIndexProvider);
+                          final tip = kGameTips[idx % kGameTips.length];
+                          ref.read(tipIndexProvider.notifier).state = idx + 1;
+                          ref.read(lastTipAbsWeekProvider.notifier).state =
+                              curAbsWeek;
+                          showDialog(
+                            context: ctx,
+                            builder: (dctx) => AlertDialog(
+                              title: const Text('💡 İpucu'),
+                              content: Text(tip,
+                                  style: const TextStyle(fontSize: 14)),
+                              actions: [
+                                TextButton(
+                                    onPressed: () => Navigator.pop(dctx),
+                                    child: const Text('Anladım')),
+                              ],
+                            ),
+                          );
+                        }
+                      }
+                    }
                   }
                 },
-              ),
-            ),
+              );
+            }),
           ],
           bottom: const TabBar(
             isScrollable: true,
@@ -1226,8 +1444,8 @@ class _EliminationView extends ConsumerWidget {
       error: (e, s) => Center(child: Text('Hata: $e')),
       data: (idols) {
         final count = idols.length;
-        // 6'ya inildi → grup kurmaya hazır
-        if (count <= kGroupSize) {
+        // 10'a inildi → "Grup" sekmesinden 6'sı seçilecek
+        if (count <= kElimTarget) {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -1238,7 +1456,7 @@ class _EliminationView extends ConsumerWidget {
                       size: 56, color: Colors.pink),
                   const SizedBox(height: 12),
                   Text(
-                      'Eleme tamam! $count kişi kaldı.\n"Grup" sekmesinden grubunu kurabilirsin.',
+                      'Eleme tamam! $count kişi kaldı.\n"Grup" sekmesinden debüt edecek $kGroupSize kişiyi seç — kalan $count\'dan ${count - kGroupSize}\'i yedek olacak.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 15)),
                 ],
@@ -1264,8 +1482,8 @@ class _EliminationView extends ConsumerWidget {
               padding: const EdgeInsets.all(10),
               color: AppColors.warning.withAlpha(28),
               child: Text(
-                'ELEME — kadroyu $kGroupSize kişiye indir. '
-                'Kalan: $count → $kGroupSize. Bu ay elenen: $elimThisMonth/$kElimPerMonth. '
+                'ELEME — kadroyu $kElimTarget kişiye indir (sonra 6\'sını seçeceksin). '
+                'Kalan: $count → $kElimTarget. Bu ay elenen: $elimThisMonth/$kElimPerMonth. '
                 '${canElim ? "En az gelişen üstte. Ay ilerledikçe eğitimle ayrışırlar." : "Bu ayki eleme hakkın doldu — sonraki aya geç."}',
                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
               ),
@@ -1404,6 +1622,148 @@ class _CompanyTab extends ConsumerWidget {
 }
 
 // Bir idolün kimya ilişkilerini alttan açılan panelde gösterir.
+// Üye detayında birebir ilgi/moral bölümü: mood/loyalty/fatigue barları + aksiyonlar
+class _MemberCareSection extends ConsumerStatefulWidget {
+  final int idolId;
+  const _MemberCareSection({required this.idolId});
+  @override
+  ConsumerState<_MemberCareSection> createState() =>
+      _MemberCareSectionState();
+}
+
+class _MemberCareSectionState extends ConsumerState<_MemberCareSection> {
+  int _refresh = 0;
+  bool _busy = false;
+
+  Future<void> _care(String type) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final db = ref.read(databaseProvider);
+    final career = ref.read(activeCareerProvider).value;
+    if (career == null) {
+      setState(() => _busy = false);
+      return;
+    }
+    final res =
+        await TrainingManager(db).careForIdol(career.id, widget.idolId, type);
+    ref.invalidate(walletProvider);
+    ref.invalidate(groupDashboardProvider);
+    ref.invalidate(memberRelationsProvider);
+    ref.invalidate(transactionsProvider);
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _refresh++;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(res.message),
+        backgroundColor: res.ok ? null : Colors.red,
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final db = ref.read(databaseProvider);
+    final mult = ref.watch(costMultProvider);
+    int cost(int base) => (base * mult).round();
+    return FutureBuilder<PlayerIdol?>(
+      key: ValueKey(_refresh),
+      future: (db.select(db.playerIdols)
+            ..where((t) => t.id.equals(widget.idolId)))
+          .getSingleOrNull(),
+      builder: (context, snap) {
+        final idol = snap.data;
+        return GamePanel(
+          title: 'Birebir İlgi',
+          headerIcon: Icons.favorite,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (idol != null) ...[
+                _careBar('Moral', idol.mood,
+                    idol.mood >= 50 ? AppColors.success : AppColors.danger),
+                _careBar('Sadakat', idol.loyalty, AppColors.primary),
+                _careBar('Yorgunluk', idol.fatigue,
+                    idol.fatigue >= 70 ? AppColors.danger : AppColors.warning),
+                const SizedBox(height: 8),
+                if (idol.mood < 20)
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger.withAlpha(22),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                        '⚠️ Morali çok düşük! İlgilenmezsen ayrılmak isteyebilir.',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.danger)),
+                  ),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _careBtn('💬 Sohbet', '${cost(1500)}₺', 'chat'),
+                  _careBtn('🎁 Hediye', '${cost(4000)}₺', 'gift'),
+                  _careBtn('🛌 Mola', '${cost(3000)}₺', 'rest'),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _careBar(String label, int value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+              width: 70,
+              child: Text(label, style: const TextStyle(fontSize: 12))),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (value / 100).clamp(0.0, 1.0),
+                minHeight: 7,
+                backgroundColor: AppColors.surfaceHigh,
+                valueColor: AlwaysStoppedAnimation(color),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text('$value', style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  Widget _careBtn(String label, String price, String type) {
+    return ElevatedButton(
+      style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.secondary.withAlpha(28),
+          foregroundColor: AppColors.ink,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+      onPressed: _busy ? null : () => _care(type),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(price,
+              style: const TextStyle(
+                  fontSize: 11, color: AppColors.textSecondary)),
+        ],
+      ),
+    );
+  }
+}
+
 void _showIdolDetailSheet(
     BuildContext context, WidgetRef ref, int idolId, GeneratedCharacter c) {
   final db = ref.read(databaseProvider);
@@ -1456,6 +1816,10 @@ void _showIdolDetailSheet(
                     ],
                   ),
                   const SizedBox(height: 14),
+
+                  // ── Birebir ilgi / moral ──
+                  _MemberCareSection(idolId: idolId),
+                  const SizedBox(height: 16),
 
                   // ── Big5 kişilik profili ──
                   const Text('Kişilik (Big5)',
@@ -1512,18 +1876,29 @@ Future<void> _giveVacation(BuildContext context, WidgetRef ref) async {
   final db = ref.read(databaseProvider);
   final career = ref.read(activeCareerProvider).value;
   if (career == null) return;
+  // Aylık 1 tatil hakkı
+  if (ref.read(vacationUsedThisMonthProvider)) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Bu ay zaten tatil verdin. Gelecek ay tekrar.')));
+    return;
+  }
   final res = await TrainingManager(db).giveVacation(career.id);
+  if (res.ok) {
+    ref.read(vacationUsedThisMonthProvider.notifier).state = true;
+  }
   ref.invalidate(myInventoryProvider);
   ref.invalidate(walletProvider);
   ref.invalidate(groupDashboardProvider);
   ref.invalidate(memberRelationsProvider);
+  ref.invalidate(transactionsProvider);
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(res.ok
-          ? 'Ekip tatile çıktı! Yorgunluk düştü, moral ve sadakat arttı.'
-          : res.reason),
-      backgroundColor: res.ok ? null : Colors.red,
-    ));
+    showActionResult(
+        context,
+        res.ok
+            ? 'Ekip tatile çıktı! Yorgunluk düştü, moral ve sadakat arttı.'
+            : res.reason,
+        success: res.ok,
+        title: res.ok ? '🏖️ Tatil' : '⚠️ Olmadı');
   }
 }
 
@@ -1542,9 +1917,11 @@ class _CoachesTab extends ConsumerWidget {
         if (coaches.isEmpty) {
           return const Center(child: Text('Koç havuzu boş.'));
         }
+        final mult = ref.watch(costMultProvider);
         final hired = coaches.where((c) => c.isHired);
-        final totalSalary =
-            hired.fold<int>(0, (s, c) => s + c.monthlySalary);
+        final totalSalary = hired.fold<int>(
+            0, (s, c) => s + (c.monthlySalary * mult).round());
+        final vacCost = (TrainingManager.vacationCost * mult).round();
 
         return Column(
           children: [
@@ -1560,23 +1937,33 @@ class _CoachesTab extends ConsumerWidget {
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 2),
-                  const Text(
-                    'Yorgunluk eğitim verimini ve morali düşürür. Çok yükselince tatil ver.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  Text(
+                    mult > 1.05
+                        ? 'Prestij vergisi ×${mult.toStringAsFixed(2)}: büyüdükçe tüm masraflar arttı.'
+                        : 'Yorgunluk eğitim verimini ve morali düşürür. Çok yükselince tatil ver.',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                   const SizedBox(height: 6),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.beach_access, size: 18),
-                      label: const Text(
-                          'Tatil Ver (${TrainingManager.vacationCost}₺) — yorgunluk↓ moral↑'),
-                      style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.teal,
-                          side: const BorderSide(color: Colors.teal)),
-                      onPressed: () => _giveVacation(context, ref),
-                    ),
-                  ),
+                  Builder(builder: (_) {
+                    final vacUsed = ref.watch(vacationUsedThisMonthProvider);
+                    return SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.beach_access, size: 18),
+                        label: Text(vacUsed
+                            ? 'Tatil hakkı bu ay kullanıldı'
+                            : 'Tatil Ver ($vacCost₺) — yorgunluk↓ moral↑'),
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor:
+                                vacUsed ? Colors.grey : Colors.teal,
+                            side: BorderSide(
+                                color: vacUsed ? Colors.grey : Colors.teal)),
+                        onPressed: vacUsed
+                            ? null
+                            : () => _giveVacation(context, ref),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),
@@ -1598,7 +1985,7 @@ class _CoachesTab extends ConsumerWidget {
                           style:
                               const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(
-                          '${discTr(coach.discipline)} koçu  •  Eğitim gücü: ${coach.quality}  •  Maaş: ${coach.monthlySalary}₺/ay'),
+                          '${discTr(coach.discipline)} koçu  •  Eğitim gücü: ${coach.quality}  •  Maaş: ${(coach.monthlySalary * mult).round()}₺/ay'),
                       trailing: ElevatedButton(
                         style: ElevatedButton.styleFrom(
                             backgroundColor:
@@ -1651,6 +2038,7 @@ class _FormationView extends ConsumerStatefulWidget {
 
 class _FormationViewState extends ConsumerState<_FormationView> {
   final TextEditingController _nameCtrl = TextEditingController();
+  final Set<int> _selected = {}; // gruba seçilen idol id'leri (en fazla 6)
 
   @override
   void dispose() {
@@ -1668,21 +2056,25 @@ class _FormationViewState extends ConsumerState<_FormationView> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, s) => Center(child: Text('Hata: $e')),
       data: (idols) {
-        // Önce eleme bitmeli (6 kişiye inilmeli)
-        if (idols.length > kGroupSize) {
+        // Önce eleme bitmeli (10 kişiye inilmeli)
+        if (idols.length > kElimTarget) {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
                 'Grubu kurmak için önce "Kamp" sekmesindeki elemeyi tamamla.\n'
-                'Şu an ${idols.length} kişi var, $kGroupSize kişiye inmen gerekiyor '
-                '(her ay en fazla $kElimPerMonth eleme).',
+                'Şu an ${idols.length} kişi var, $kElimTarget kişiye inmen gerekiyor '
+                '(her ay en fazla $kElimPerMonth eleme). Sonra $kGroupSize\'sını seçeceksin.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 14),
               ),
             ),
           );
         }
+
+        final reserveCount = idols.length - kGroupSize;
+        final ready =
+            _selected.length == kGroupSize && _nameCtrl.text.trim().isNotEmpty;
 
         return Column(
           children: [
@@ -1691,8 +2083,9 @@ class _FormationViewState extends ConsumerState<_FormationView> {
               padding: const EdgeInsets.all(12),
               color: AppColors.primary.withAlpha(22),
               child: Text(
-                'Kadron hazır (${idols.length} kişi)! Grubuna bir isim ver ve debüt yap. '
-                'Pozisyonlar yeteneğe göre otomatik atanır.',
+                'KADRO SEÇİMİ — ${idols.length} kişi arasından debüt edecek $kGroupSize kişiyi seç. '
+                'Seçilmeyen ${reserveCount < 0 ? 0 : reserveCount} kişi YEDEK olur (sonra kadroya çağırabilirsin). '
+                'Seçili: ${_selected.length}/$kGroupSize',
                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
               ),
             ),
@@ -1716,12 +2109,31 @@ class _FormationViewState extends ConsumerState<_FormationView> {
                   final eff = (c.vocalSkill + idol.vocalBonus) +
                       (c.danceSkill + idol.danceBonus) +
                       (c.rapSkill + idol.rapBonus);
+                  final sel = _selected.contains(idol.id);
+                  final atLimit =
+                      _selected.length >= kGroupSize && !sel;
                   return Card(
                     margin: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 4),
+                    color: sel ? AppColors.primary.withAlpha(30) : null,
                     child: ListTile(
+                      onTap: atLimit
+                          ? null
+                          : () => setState(() {
+                                if (sel) {
+                                  _selected.remove(idol.id);
+                                } else {
+                                  _selected.add(idol.id);
+                                }
+                              }),
                       leading: CharacterAvatar(
-                          imagePath: c.imagePath, initial: c.name, size: 48),
+                          imagePath: c.imagePath,
+                          initial: c.name,
+                          size: 48,
+                          ringWidth: sel ? 3.5 : 2,
+                          tint: sel
+                              ? AppColors.primary.withAlpha(45)
+                              : AppColors.surfaceHigh),
                       title: Row(
                         children: [
                           Flexible(
@@ -1734,7 +2146,19 @@ class _FormationViewState extends ConsumerState<_FormationView> {
                           _fameBadge(c.startingFame),
                         ],
                       ),
-                      subtitle: Text('Toplam yetenek: $eff'),
+                      subtitle: Text('Toplam yetenek: $eff  •  Ruh: ${idol.mood}'),
+                      trailing: Icon(
+                        sel
+                            ? Icons.check_circle
+                            : (atLimit
+                                ? Icons.block
+                                : Icons.radio_button_unchecked),
+                        color: sel
+                            ? AppColors.success
+                            : (atLimit
+                                ? AppColors.surfaceHigh
+                                : AppColors.textSecondary),
+                      ),
                     ),
                   );
                 },
@@ -1746,26 +2170,43 @@ class _FormationViewState extends ConsumerState<_FormationView> {
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   icon: const Icon(Icons.groups),
-                  label: const Text('Grubu Kur & Debüt Yap'),
+                  label: Text(ready
+                      ? 'Grubu Kur & Debüt Yap'
+                      : 'Önce $kGroupSize kişi + isim seç (${_selected.length}/$kGroupSize)'),
                   style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.pink,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14)),
-                  onPressed: (_nameCtrl.text.trim().isNotEmpty &&
-                          career != null &&
-                          idols.length >= 3)
+                  onPressed: (ready && career != null)
                       ? () async {
-                          await GroupManager(db).createGroupAuto(
+                          final selectedIds = _selected.toList();
+                          final groupId =
+                              await GroupManager(db).createGroupAuto(
                             careerId: career.id,
                             name: _nameCtrl.text.trim(),
                             month: career.currentMonth,
-                            idolIds: idols
-                                .map((m) => (m['idol'] as PlayerIdol).id)
-                                .toList(),
+                            idolIds: selectedIds,
                           );
+                          // Seçilmeyenler YEDEK olur (kadro yönetiminden çağrılır)
+                          for (final m in idols) {
+                            final id = (m['idol'] as PlayerIdol).id;
+                            if (!_selected.contains(id)) {
+                              await (db.update(db.playerIdols)
+                                    ..where((t) => t.id.equals(id)))
+                                  .write(const PlayerIdolsCompanion(
+                                      status: drift.Value('reserve')));
+                            }
+                          }
+                          final buzz = await SocialManager(db)
+                              .addDebutBuzz(career.id, groupId);
                           ref.invalidate(groupDashboardProvider);
                           ref.invalidate(hasActiveGroupProvider);
                           ref.invalidate(activeCareerProvider);
+                          ref.invalidate(benchIdolsProvider);
+                          ref.invalidate(socialPostsProvider);
+                          if (buzz != null && context.mounted) {
+                            showBuzzDialog(context, buzz);
+                          }
                         }
                       : null,
                 ),
@@ -1821,8 +2262,13 @@ class _GroupDashboardView extends ConsumerWidget {
         Row(
           children: [
             Expanded(
-              child: _resChip(Icons.people_alt, AppColors.secondary,
-                  'Takipçi', fmtCount(g.socialFollowers)),
+              child: _resChip(
+                  Icons.people_alt,
+                  AppColors.secondary,
+                  'Takipçi',
+                  g.lastFollowerDelta == 0
+                      ? fmtCount(g.socialFollowers)
+                      : '${fmtCount(g.socialFollowers)}  ${g.lastFollowerDelta > 0 ? "▲" : "▼"}${fmtCount(g.lastFollowerDelta.abs())}'),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1858,6 +2304,9 @@ class _GroupDashboardView extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 16),
+
+        // ── Maaş dökümü ──
+        const _SalaryPanel(),
 
         // ── Başarımlar ──
         const _AchievementsStrip(),
@@ -2108,6 +2557,96 @@ class _PopularityChart extends StatelessWidget {
   }
 }
 
+// Maaş dökümü paneli: kime ne kadar + neden (katsayı açıklaması)
+class _SalaryPanel extends ConsumerWidget {
+  const _SalaryPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(salaryBreakdownProvider).value;
+    if (data == null || data.rows.isEmpty) return const SizedBox.shrink();
+    return GamePanel(
+      title: 'Aylık İdol Maaşları',
+      headerIcon: Icons.payments,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ...data.rows.map((r) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                          color: AppTheme.rarityColor(r.rarity),
+                          shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(r.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13)),
+                    ),
+                    if (r.bonus > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text('(+${fmtCount(r.bonus)} zam)',
+                            style: const TextStyle(
+                                fontSize: 11, color: AppColors.danger)),
+                      ),
+                    Text('${fmtCount(r.total)}₺',
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              )),
+          const Divider(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Katsayı ×${data.growthMult.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondary)),
+              Text('Toplam: ${fmtCount(data.total)}₺/ay',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900, color: AppColors.primary)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Builder(builder: (ctx) {
+            final mult = ref.watch(costMultProvider);
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.danger.withAlpha(20),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.trending_up,
+                      size: 16, color: AppColors.danger),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                        'Prestij Vergisi ×${mult.toStringAsFixed(2)} — şarkı, konser, tur, PR, koç, tatil dahil TÜM masraflar bu oranda artar.',
+                        style: const TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 4),
+          const Text(
+              'Maaşlar nadirliğe göre belirlenir; büyüdükçe katsayı büyür. Rakip transfer baskısında üyeyi tutmak için verilen zam da eklenir.',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        ],
+      ),
+    );
+  }
+}
+
 // Başarım şeridi: açılanlar renkli, kilitliler soluk
 class _AchievementsStrip extends ConsumerWidget {
   const _AchievementsStrip();
@@ -2346,7 +2885,7 @@ class _ConcertCard extends ConsumerWidget {
                           style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.deepPurple,
                               foregroundColor: Colors.white),
-                          onPressed: () => _run(context, ref, isTour: true),
+                          onPressed: () => _pickTourPlan(context, ref),
                         ),
                       ),
                     ],
@@ -2392,8 +2931,13 @@ class _ConcertCard extends ConsumerWidget {
   }
 
   Future<void> _pickConcertSize(BuildContext context, WidgetRef ref) async {
-    final followers =
-        ref.read(groupDashboardProvider).value?.group.socialFollowers ?? 0;
+    final grp = ref.read(groupDashboardProvider).value?.group;
+    final followers = grp?.socialFollowers ?? 0;
+    final rawMult = grp == null
+        ? 1.0
+        : GroupManager.costMultiplierFor(
+            grp.socialFollowers, grp.totalPopularity);
+    final mult = 1 + (rawMult - 1) * 0.6; // konser gideri yumuşatılmış çarpan
     final size = await showDialog<ConcertSize>(
       context: context,
       builder: (dctx) => AlertDialog(
@@ -2429,7 +2973,7 @@ class _ConcertCard extends ConsumerWidget {
                                 color: AppColors.textSecondary)),
                         const SizedBox(height: 6),
                         Text(
-                            'Gider ${fmtCount(s.cost)}₺ • Gelir ×${s.incomeMult} • Popülarite ×${s.popMult} • Yorgunluk +${s.fatigue}',
+                            'Gider ${fmtCount((s.cost * mult).round())}₺ • Gelir ×${s.incomeMult} • Popülarite ×${s.popMult} • Yorgunluk +${s.fatigue}',
                             style: const TextStyle(
                                 fontSize: 11, fontWeight: FontWeight.w600)),
                       ],
@@ -2451,15 +2995,79 @@ class _ConcertCard extends ConsumerWidget {
     if (context.mounted) await _run(context, ref, isTour: false, size: size);
   }
 
+  Future<void> _pickTourPlan(BuildContext context, WidgetRef ref) async {
+    final grp = ref.read(groupDashboardProvider).value?.group;
+    final followers = grp?.socialFollowers ?? 0;
+    final rawMult = grp == null
+        ? 1.0
+        : GroupManager.costMultiplierFor(
+            grp.socialFollowers, grp.totalPopularity);
+    final mult = 1 + (rawMult - 1) * 0.6; // tur gideri yumuşatılmış çarpan
+    final plan = await showDialog<TourPlan>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('🚌 Tur Planı Seç'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: ConcertManager.tourPlans.map((t) {
+              final locked = followers < t.followerGate;
+              return Card(
+                margin: const EdgeInsets.symmetric(vertical: 5),
+                color: locked ? AppColors.surfaceHigh : null,
+                child: InkWell(
+                  onTap: locked ? null : () => Navigator.pop(dctx, t),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${t.emoji}  ${t.label} • ${t.cities} şehir',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: locked
+                                    ? AppColors.textSecondary
+                                    : AppColors.ink)),
+                        const SizedBox(height: 2),
+                        Text(locked ? '🔒 ${t.blurb}' : t.blurb,
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary)),
+                        const SizedBox(height: 6),
+                        Text('Gider ${fmtCount((t.cost * mult).round())}₺ • Yorgunluk +${t.fatigue}',
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dctx),
+              child: const Text('Vazgeç')),
+        ],
+      ),
+    );
+    if (plan == null) return;
+    if (context.mounted) await _run(context, ref, isTour: true, tourPlan: plan);
+  }
+
   Future<void> _run(BuildContext context, WidgetRef ref,
-      {required bool isTour, ConcertSize? size}) async {
+      {required bool isTour, ConcertSize? size, TourPlan? tourPlan}) async {
     final db = ref.read(databaseProvider);
     final career = ref.read(activeCareerProvider).value;
     if (career == null) return;
     final mgr = ConcertManager(db);
     final result = isTour
-        ? await mgr.holdTour(career.id, career.currentMonth)
-        : await mgr.holdConcert(career.id, career.currentMonth, size: size);
+        ? await mgr.holdTour(career.id, absMonthOf(career), plan: tourPlan)
+        : await mgr.holdConcert(career.id, absMonthOf(career), size: size);
 
     ref.invalidate(walletProvider);
     ref.invalidate(groupDashboardProvider);
@@ -2468,11 +3076,9 @@ class _ConcertCard extends ConsumerWidget {
     ref.invalidate(myInventoryProvider);
 
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(result.message),
-        backgroundColor: result.success ? null : Colors.red,
-        duration: const Duration(seconds: 4),
-      ));
+      showActionResult(context, result.message,
+          success: result.success,
+          title: result.success ? '🎤 Sahne Sonucu' : '⚠️ Olmadı');
     }
   }
 }
@@ -2549,8 +3155,14 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
                             try {
                               // Cooldown + bütçe kontrolü (ayda 1 şarkı)
                               final mgr = SongManager(db);
+                              final costMult =
+                                  GroupManager.costMultiplierFor(
+                                      dash.group.socialFollowers,
+                                      dash.group.totalPopularity);
                               final baseCost =
-                                  SongManager.releaseCost(hasMusicVideo: false);
+                                  (SongManager.releaseCost(hasMusicVideo: false) *
+                                          costMult)
+                                      .round();
                               final gate = await mgr.canRelease(
                                   career.id, absMonthOf(career), baseCost);
                               if (!gate.ok) {
@@ -2581,6 +3193,7 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
                                   avgChemistry: dash.chem,
                                   walletBalance:
                                       ref.read(walletProvider).value ?? 0,
+                                  costMult: costMult,
                                   db: db,
                                 ),
                               );
@@ -2589,43 +3202,75 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
                                 ref.invalidate(chartProvider);
                                 ref.invalidate(groupDashboardProvider);
                                 ref.invalidate(walletProvider);
+                                ref.invalidate(socialPostsProvider);
                                 final pos = result.song.currentChartPosition;
-                                // Üst sıradan giriş → kutlama popup'ı
-                                if (!result.flopped &&
+                                final isHit = !result.flopped &&
                                     pos != null &&
-                                    pos <= 10) {
-                                  final mega = pos == 1;
-                                  showDialog(
-                                    context: context,
-                                    builder: (dctx) => AlertDialog(
-                                      title: Text(mega
-                                          ? '🚀 MEGA HIT! #1'
-                                          : '🔥 HIT! #$pos'),
-                                      content: Text(mega
-                                          ? '"${result.song.title}" listeye 1 numaradan girdi! Efsane bir çıkış!'
-                                          : '"${result.song.title}" listeye #$pos\'den girdi! Harika.'),
-                                      actions: [
-                                        TextButton(
-                                            onPressed: () =>
-                                                Navigator.pop(dctx),
-                                            child: const Text('🎉')),
+                                    pos <= 10;
+                                final mega = pos == 1;
+                                final band = SongManager.qualityBand(
+                                    result.finalQuality);
+                                final title = isHit
+                                    ? (mega ? '🚀 MEGA HIT! #1' : '🔥 HIT! #$pos')
+                                    : (result.flopped
+                                        ? '📉 Flop'
+                                        : '🎵 Şarkı Yayında');
+                                final body = isHit
+                                    ? (mega
+                                        ? '"${result.song.title}" listeye 1 numaradan girdi! Efsane bir çıkış!'
+                                        : '"${result.song.title}" listeye #$pos\'den girdi! Harika.')
+                                    : (result.flopped
+                                        ? '"${result.song.title}" listeye giremedi, gelir getirmedi.'
+                                        : result.scandalTriggered
+                                            ? '"${result.song.title}" yayınlandı! ⚠️ ${result.scandalDesc}'
+                                            : '"${result.song.title}" yayınlandı! İlk tepki: ${band.label} ${band.emoji}');
+                                // TEK POP-UP: sonuç + sosyal medya twiti
+                                showDialog(
+                                  context: context,
+                                  builder: (dctx) => AlertDialog(
+                                    title: Text(title),
+                                    content: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(body),
+                                        if (result.buzzHeadline != null) ...[
+                                          const SizedBox(height: 12),
+                                          Container(
+                                            padding: const EdgeInsets.all(10),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.accentBlue
+                                                  .withAlpha(18),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                                '🐦 ${result.buzzHeadline}',
+                                                style: const TextStyle(
+                                                    fontSize: 13)),
+                                          ),
+                                        ],
                                       ],
                                     ),
-                                  );
-                                } else {
-                                  final band = SongManager.qualityBand(
-                                      result.finalQuality);
-                                  final msg = result.flopped
-                                      ? '"${result.song.title}" FLOP oldu! 📉 Listeye giremedi, gelir getirmedi.'
-                                      : result.scandalTriggered
-                                          ? '"${result.song.title}" yayınlandı! ⚠️ ${result.scandalDesc}'
-                                          : '"${result.song.title}" yayınlandı! İlk tepki: ${band.label} ${band.emoji}';
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                          content: Text(msg),
-                                          duration:
-                                              const Duration(seconds: 5)));
-                                }
+                                    actions: [
+                                      if (result.buzzHeadline != null)
+                                        TextButton(
+                                          onPressed: () {
+                                            Navigator.pop(dctx);
+                                            Navigator.of(dctx).push(
+                                                MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const SocialFeedScreen()));
+                                          },
+                                          child: const Text('Akışı Gör'),
+                                        ),
+                                      TextButton(
+                                          onPressed: () => Navigator.pop(dctx),
+                                          child: const Text('Tamam')),
+                                    ],
+                                  ),
+                                );
                               }
                             } finally {
                               if (mounted) setState(() => _preparing = false);
@@ -2977,6 +3622,7 @@ class _SongSelectionSheet extends StatefulWidget {
   final int groupPower;
   final int avgChemistry;
   final int walletBalance;
+  final double costMult;
   final AppDatabase db;
 
   const _SongSelectionSheet({
@@ -2988,6 +3634,7 @@ class _SongSelectionSheet extends StatefulWidget {
     required this.groupPower,
     required this.avgChemistry,
     required this.walletBalance,
+    required this.costMult,
     required this.db,
   });
 
@@ -3083,6 +3730,7 @@ class _SongSelectionSheetState extends State<_SongSelectionSheet> {
                           month: widget.month,
                           hasMV: _hasMV,
                           walletBalance: widget.walletBalance,
+                          costMult: widget.costMult,
                           onToggleMV: (v) => setState(() => _hasMV = v),
                           scrollCtrl: scrollCtrl,
                         ),
@@ -3131,7 +3779,9 @@ class _SongSelectionSheetState extends State<_SongSelectionSheet> {
   }
 
   Future<void> _release() async {
-    final cost = SongManager.releaseCost(hasMusicVideo: _hasMV);
+    final cost =
+        (SongManager.releaseCost(hasMusicVideo: _hasMV) * widget.costMult)
+            .round();
     if (widget.walletBalance < cost) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Yetersiz bütçe (gerekli: $cost₺).')));
@@ -3422,6 +4072,7 @@ class _LyricStep extends StatelessWidget {
   final int month;
   final bool hasMV;
   final int walletBalance;
+  final double costMult;
   final void Function(bool) onToggleMV;
   final ScrollController scrollCtrl;
 
@@ -3435,6 +4086,7 @@ class _LyricStep extends StatelessWidget {
     required this.genre,
     required this.mgr,
     required this.disc,
+    required this.costMult,
     required this.month,
     required this.hasMV,
     required this.walletBalance,
@@ -3454,7 +4106,8 @@ class _LyricStep extends StatelessWidget {
         gFit +
         sFit +
         mvBonus;
-    final cost = SongManager.releaseCost(hasMusicVideo: hasMV);
+    final cost =
+        (SongManager.releaseCost(hasMusicVideo: hasMV) * costMult).round();
 
     return ListView(
       controller: scrollCtrl,
@@ -3978,12 +4631,21 @@ class _SocialTab extends ConsumerWidget {
             const SizedBox(height: 6),
             _SponsorCard(group: g),
 
-            // ── PR aksiyonları ──
+            // ── Reklam anlaşması (aylık 3 hak; 2-3. hak ödüllü reklam) ──
+            const SizedBox(height: 12),
+            const Text('📺 Reklam Anlaşması',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            const _AdDealCard(),
+
+            // ── PR aksiyonları (reklam anlaşması hariç) ──
             const SizedBox(height: 12),
             const Text('📣 PR Aksiyonları',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            ...PRManager.campaigns.map((c) => _PRCampaignCard(campaign: c)),
+            ...PRManager.campaigns
+                .where((c) => c.key != 'ad_deal')
+                .map((c) => _PRCampaignCard(campaign: c)),
 
             // ── Ayrı ekranlar: sosyal medya + başarımlar/ödüller ──
             const SizedBox(height: 12),
@@ -4200,6 +4862,10 @@ Future<void> _showEventDecision(
                       ref.invalidate(memberRelationsProvider);
                       ref.invalidate(walletProvider);
                       ref.invalidate(myInventoryProvider);
+                      ref.invalidate(songsProvider);
+                      ref.invalidate(chartProvider);
+                      ref.invalidate(socialPostsProvider);
+                      ref.invalidate(transactionsProvider);
                       final outcomeLabel = c.label;
                       final outcomeText = c.outcome;
                       final rootCtx = sheetCtx.mounted
@@ -4246,6 +4912,188 @@ Color _accentForCategory(String category, dynamic meta) {
   }
 }
 
+// ── Ödüllü reklam (PLACEHOLDER) ──────────────────────────────────────────────
+// Şimdilik sahte bir "reklam izleme" akışı. Play Store sürümünde buranın yerine
+// google_mobile_ads paketiyle gerçek RewardedAd gelecek:
+//   RewardedAd.load(...) → ad.show(onUserEarnedReward: (_, reward) => ödül ver)
+// Bu fonksiyon true dönerse ödül verilir, false dönerse iptal.
+Future<bool> showRewardedAd(BuildContext context) async {
+  return await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dctx) => const _RewardedAdDialog(),
+      ) ??
+      false;
+}
+
+class _RewardedAdDialog extends StatefulWidget {
+  const _RewardedAdDialog();
+  @override
+  State<_RewardedAdDialog> createState() => _RewardedAdDialogState();
+}
+
+class _RewardedAdDialogState extends State<_RewardedAdDialog> {
+  bool _watching = false;
+  int _remaining = 3;
+
+  Future<void> _watch() async {
+    setState(() => _watching = true);
+    // Sahte reklam: 3 saniye geri sayım (gerçeğinde AdMob reklamı oynar)
+    for (var i = 3; i > 0; i--) {
+      if (!mounted) return;
+      setState(() => _remaining = i);
+      await Future.delayed(const Duration(seconds: 1));
+    }
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('📺 Ödüllü Reklam'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!_watching) ...[
+            const Text(
+                'Bu hakta geliri almak için kısa bir reklam izle.\n\n(Şimdilik demo — Play Store sürümünde gerçek reklam olacak.)',
+                style: TextStyle(fontSize: 13)),
+          ] else ...[
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text('Reklam oynatılıyor... $_remaining',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ],
+      ),
+      actions: _watching
+          ? null
+          : [
+              TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Vazgeç')),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.play_arrow, size: 18),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white),
+                onPressed: _watch,
+                label: const Text('Reklamı İzle'),
+              ),
+            ],
+    );
+  }
+}
+
+// ── Reklam anlaşması kartı (aylık 3 hak) ──
+class _AdDealCard extends ConsumerWidget {
+  const _AdDealCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final used = ref.watch(adDealsUsedThisMonthProvider);
+    final full = used >= kAdDealsPerMonth;
+    final needsAd = used >= 1; // 1. hak bedava, 2-3. hak reklam ister
+    final ad = PRManager.campaigns.firstWhere((c) => c.key == 'ad_deal');
+
+    String label;
+    if (full) {
+      label = 'Bu ay doldu';
+    } else if (needsAd) {
+      label = '📺 İzle & Al';
+    } else {
+      label = 'Reklam Çek';
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: Colors.green.withAlpha(40),
+                  child: const Icon(Icons.handshake, color: Colors.green),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text('Reklam Anlaşması',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15)),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: full
+                        ? AppColors.danger.withAlpha(28)
+                        : AppColors.success.withAlpha(28),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text('Bu ay: $used/$kAdDealsPerMonth',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: full
+                              ? AppColors.danger
+                              : AppColors.success)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+                'Markayla reklam çek, hızlı gelir kazan (her seferinde imaj biraz aşınır). Ayda 3 hak: 1. hak direkt, 2. ve 3. hak ödüllü reklam izleyerek.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: full ? Colors.grey : Colors.green,
+                    foregroundColor: Colors.white),
+                onPressed: full
+                    ? null
+                    : () => _runAdDeal(context, ref, ad, needsAd),
+                child: Text(label),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _runAdDeal(BuildContext context, WidgetRef ref, PRCampaign ad,
+      bool needsAd) async {
+    // 2. ve 3. hak: önce ödüllü reklam izlenmeli
+    if (needsAd) {
+      final watched = await showRewardedAd(context);
+      if (!watched) return;
+    }
+    final db = ref.read(databaseProvider);
+    final career = ref.read(activeCareerProvider).value;
+    if (career == null) return;
+    final result =
+        await PRManager(db).runCampaign(career.id, career.currentMonth, ad);
+    if (result.success) {
+      ref.read(adDealsUsedThisMonthProvider.notifier).state =
+          ref.read(adDealsUsedThisMonthProvider) + 1;
+    }
+    ref.invalidate(walletProvider);
+    ref.invalidate(groupDashboardProvider);
+    ref.invalidate(eventFeedProvider);
+    ref.invalidate(transactionsProvider);
+    if (context.mounted) {
+      showActionResult(context, result.message,
+          success: result.success,
+          title: result.backfired ? '😬 Ters Tepti' : '📺 Reklam Geliri');
+    }
+  }
+}
+
 // ── PR kampanya kartı ──
 class _PRCampaignCard extends ConsumerWidget {
   final PRCampaign campaign;
@@ -4258,14 +5106,16 @@ class _PRCampaignCard extends ConsumerWidget {
     final scandalHeat = dash?.group.scandalHeat ?? 0;
     final prUsed = ref.watch(prUsedThisWeekProvider);
     final weekFull = prUsed >= kPrPerWeek;
+    final mult = ref.watch(costMultProvider);
+    final scaledCost = (campaign.cost * mult).round();
 
     // Kriz yönetimi sadece skandal varken anlamlı + haftalık PR limiti
     final disabled = (campaign.needsScandal && scandalHeat < 10) ||
-        wallet < campaign.cost ||
+        wallet < scaledCost ||
         weekFull;
     final costLabel = weekFull
         ? 'Hafta doldu'
-        : (campaign.cost == 0 ? 'Ücretsiz' : '${campaign.cost}₺');
+        : (campaign.cost == 0 ? 'Ücretsiz' : '$scaledCost₺');
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -4292,6 +5142,8 @@ class _PRCampaignCard extends ConsumerWidget {
   }
 
   void _confirmPR(BuildContext context, WidgetRef ref, PRCampaign c) {
+    final mult = ref.read(costMultProvider);
+    final scaledCost = (c.cost * mult).round();
     showDialog(
       context: context,
       builder: (dctx) => AlertDialog(
@@ -4302,7 +5154,7 @@ class _PRCampaignCard extends ConsumerWidget {
           children: [
             Text(c.description),
             const SizedBox(height: 12),
-            Text('Maliyet: ${c.cost == 0 ? "Ücretsiz" : "${c.cost}₺"}',
+            Text('Maliyet: ${c.cost == 0 ? "Ücretsiz" : "$scaledCost₺"}',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             if (c.backfireChance > 0)
               Padding(
@@ -4339,13 +5191,9 @@ class _PRCampaignCard extends ConsumerWidget {
               ref.invalidate(myInventoryProvider);
               if (dctx.mounted) Navigator.pop(dctx);
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(result.message),
-                  backgroundColor: result.success
-                      ? (result.backfired ? Colors.orange.shade800 : null)
-                      : Colors.red,
-                  duration: const Duration(seconds: 4),
-                ));
+                showActionResult(context, result.message,
+                    success: result.success,
+                    title: result.backfired ? '😬 Ters Tepti' : '📣 PR Sonucu');
               }
             },
             child: const Text('Başlat'),
@@ -4442,11 +5290,11 @@ class _SponsorCard extends ConsumerWidget {
         career.id, career.currentMonth, picked.offer, picked.income);
     ref.invalidate(groupDashboardProvider);
     ref.invalidate(eventFeedProvider);
+    ref.invalidate(transactionsProvider);
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(res.message),
-        backgroundColor: res.success ? null : Colors.red,
-      ));
+      showActionResult(context, res.message,
+          success: res.success,
+          title: res.success ? '🤝 Sponsor Anlaşması' : '⚠️ Olmadı');
     }
   }
 
@@ -4604,10 +5452,19 @@ class _PracticeShowcaseDialog extends StatelessWidget {
   }
 }
 
+// Göreceli zaman etiketi (sosyal medya)
+String relativeWeekLabel(int deltaWeeks) {
+  if (deltaWeeks <= 0) return 'bugün';
+  if (deltaWeeks < 4) return '$deltaWeeks hafta önce';
+  final months = deltaWeeks ~/ 4;
+  return '$months ay önce';
+}
+
 // ── Sosyal medya buzz kartı (twitter-vari) ──
 class _BuzzCard extends StatelessWidget {
   final SocialPost buzz;
-  const _BuzzCard({required this.buzz});
+  final int? currentAbsWeek;
+  const _BuzzCard({required this.buzz, this.currentAbsWeek});
 
   @override
   Widget build(BuildContext context) {
@@ -4665,7 +5522,10 @@ class _BuzzCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  Text(buzz.handle,
+                  Text(
+                      currentAbsWeek == null
+                          ? buzz.handle
+                          : '${buzz.handle} · ${relativeWeekLabel(currentAbsWeek! - buzz.absWeek)}',
                       style: const TextStyle(
                           fontSize: 11, color: AppColors.textSecondary)),
                   const SizedBox(height: 4),
@@ -4700,6 +5560,12 @@ class SocialFeedScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final posts = ref.watch(socialPostsProvider).value ?? [];
+    final career = ref.watch(activeCareerProvider).value;
+    final curAbsWeek = career == null
+        ? null
+        : (career.currentYear - 1) * 48 +
+            (career.currentMonth - 1) * 4 +
+            career.currentWeek;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
@@ -4716,7 +5582,9 @@ class SocialFeedScreen extends ConsumerWidget {
             )
           : ListView(
               padding: const EdgeInsets.all(12),
-              children: posts.map((p) => _BuzzCard(buzz: p)).toList(),
+              children: posts
+                  .map((p) => _BuzzCard(buzz: p, currentAbsWeek: curAbsWeek))
+                  .toList(),
             ),
     );
   }
@@ -4794,6 +5662,520 @@ class AchievementsAwardsScreen extends ConsumerWidget {
                   ),
                 )),
         ],
+      ),
+    );
+  }
+}
+
+// ── Ay sonu gelir/gider tablosu popup'ı ──
+class _MonthlyReportDialog extends StatelessWidget {
+  final TrainingReport report;
+  const _MonthlyReportDialog({required this.report});
+
+  @override
+  Widget build(BuildContext context) {
+    final incomeLabel = report.isStreamIncome ? 'Stream Geliri' : 'Yayın Geliri';
+    final totalIncome = report.broadcastIncome + report.sponsorIncome;
+    final totalExpense = report.idolSalaryPaid + report.totalSalaryPaid;
+    final net = totalIncome - totalExpense;
+
+    Widget row(String label, int amount, {bool isExpense = false}) {
+      final color = amount == 0
+          ? AppColors.textSecondary
+          : (isExpense ? AppColors.danger : AppColors.success);
+      final sign = amount == 0 ? '' : (isExpense ? '-' : '+');
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 13)),
+            Text('$sign${fmtCount(amount)}₺',
+                style: TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+          ],
+        ),
+      );
+    }
+
+    return AlertDialog(
+      title: const Text('🗓️ Ay Sonu Bilanço'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('GELİRLER',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.success)),
+            row(incomeLabel, report.broadcastIncome),
+            row('Sponsor Geliri', report.sponsorIncome),
+            const SizedBox(height: 8),
+            const Text('GİDERLER',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.danger)),
+            row('İdol Maaşları', report.idolSalaryPaid, isExpense: true),
+            row('Koç Maaşları', report.totalSalaryPaid, isExpense: true),
+            if (report.idolSalaryDebt > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('⚠️ Ödenemeyen maaş borcu: ${report.idolSalaryDebt}₺',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.danger)),
+              ),
+            if (report.quitCoaches.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('Ayrılan koç: ${report.quitCoaches.join(", ")}',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.textSecondary)),
+              ),
+            const Divider(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Bu Ay Net',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                Text('${net >= 0 ? "+" : ""}${fmtCount(net)}₺',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                        color: net >= 0 ? AppColors.success : AppColors.danger)),
+              ],
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Kasa',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                Text('${fmtCount(report.endingBalance)}₺',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                        color: AppColors.primary)),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+            Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const FinanceHistoryScreen()));
+          },
+          child: const Text('Tüm Hareketler'),
+        ),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Tamam')),
+      ],
+    );
+  }
+}
+
+// Kategori → (ikon, etiket)
+({IconData icon, String label}) _txnMeta(String category) {
+  switch (category) {
+    case 'song':
+      return (icon: Icons.music_note, label: 'Şarkı');
+    case 'album':
+      return (icon: Icons.album, label: 'Albüm');
+    case 'concert':
+      return (icon: Icons.mic_external_on, label: 'Konser');
+    case 'tour':
+      return (icon: Icons.directions_bus, label: 'Tur');
+    case 'pr':
+      return (icon: Icons.campaign, label: 'PR');
+    case 'vacation':
+      return (icon: Icons.beach_access, label: 'Tatil');
+    case 'care':
+      return (icon: Icons.favorite, label: 'Üye İlgisi');
+    case 'salary_idol':
+      return (icon: Icons.groups, label: 'İdol Maaşı');
+    case 'salary_coach':
+      return (icon: Icons.school, label: 'Koç Maaşı');
+    case 'broadcast':
+    case 'stream':
+      return (icon: Icons.podcasts, label: 'Yayın');
+    case 'sponsor':
+      return (icon: Icons.handshake, label: 'Sponsor');
+    default:
+      return (icon: Icons.bolt, label: 'Olay');
+  }
+}
+
+// Onboarding rehber bölümleri (Nasıl Oynanır + ilk kez otomatik popup)
+const List<({String icon, String title, String body})> kHowToSections = [
+  (
+    icon: '🎯',
+    title: 'Amaç',
+    body:
+        'Bir kız grubu kur ve büyüt. Ana hedef: bir kariyerde TÜM kariyer başarımlarını açmak. Yol boyunca rakip grup Manifesto\'yu geçmeye çalış.'
+  ),
+  (
+    icon: '🎤',
+    title: '1) Seçmeler',
+    body:
+        'Kamp sekmesinde adaylara bak ve 20 stajyer seç. Bazı adaylar teklifini reddedebilir. Not (S/A/B/C…) potansiyeli kabaca gösterir.'
+  ),
+  (
+    icon: '✂️',
+    title: '2) Eleme',
+    body:
+        'Elindeki 20 stajyeri zamanla 6 kişiye indir. Eğitimle geliştikçe en iyileri seç. Ayda en fazla 2 eleme yapabilirsin.'
+  ),
+  (
+    icon: '👯',
+    title: '3) Grup Kur & Debüt',
+    body:
+        'Kadro 6 kişiye inince Grup sekmesinden gruba bir isim ver ve debüt yap. Artık şarkı, konser ve sosyal medya açılır.'
+  ),
+  (
+    icon: '🎵',
+    title: '4) Şarkı & Albüm',
+    body:
+        'Ayda 1 single çıkar (başlık + tür + söz seç). Listede yükselmek için kaliteli üret. Birikmiş single\'ları albümde topla — hit albüm ödül getirir.'
+  ),
+  (
+    icon: '🎤',
+    title: '5) Konser & Tur',
+    body:
+        'Yeterli takipçiye ulaşınca konser/tur ver. Boyut seç (Kulüp/Salon/Arena). İtibarın düşük, skandalın yüksekse konser ZARAR edebilir!'
+  ),
+  (
+    icon: '📺',
+    title: '6) Para & Sponsor',
+    body:
+        'Reklam anlaşması (ayda 3 hak) ve sponsorluklarla gelir kazan. DİKKAT: büyüdükçe "prestij vergisi" ile tüm masraflar artar — hesap yap, batma.'
+  ),
+  (
+    icon: '⚔️',
+    title: '7) Olaylar & Kararlar',
+    body:
+        'Skandallar, Rodez husumeti, transfer teklifleri… Sosyal sekmesinde kararları yanıtla. Bekleyen bir karar varken haftaya GEÇEMEZSİN.'
+  ),
+  (
+    icon: '⏭️',
+    title: '8) Zamanı İlerlet',
+    body:
+        'Sağ üstteki ileri (⏩) tuşuyla haftayı ilerlet. 4 hafta = 1 ay. Ay sonunda gelir/gider bilançosu çıkar. Cüzdana tıklayıp Mali Geçmiş\'i görebilirsin.'
+  ),
+];
+
+// "Nasıl Oynanır?" rehberi (menü + ilk kariyerde otomatik açılır)
+class HowToPlayScreen extends StatelessWidget {
+  const HowToPlayScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        title: const Text('📖 Nasıl Oynanır?'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          ...kHowToSections.map((s) => Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(s.icon, style: const TextStyle(fontSize: 26)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.title,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15)),
+                            const SizedBox(height: 3),
+                            Text(s.body,
+                                style: const TextStyle(
+                                    fontSize: 13, height: 1.3)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )),
+          const SizedBox(height: 6),
+          Center(
+            child: Text('İyi şanslar, menajer! 🌟',
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary.withAlpha(200))),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Genel başarımlar ekranı (ana menü, kalıcı) ──
+class GlobalAchievementsScreen extends ConsumerWidget {
+  const GlobalAchievementsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unlocked = ref.watch(globalAchievementsProvider).value ?? {};
+    const defs = GlobalAchievementManager.defs;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        title: Text('🌟 Genel Başarımlar (${unlocked.length}/${defs.length})'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          const Card(
+            color: Color(0xFFF3EEFF),
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                  '🎯 Ana hedef: bir kariyerde TÜM kariyer başarımlarını açarak "Koleksiyoncu"yu kazan. Bu başarımlar kariyerler arası kalıcıdır.',
+                  style: TextStyle(fontSize: 13)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...defs.map((d) {
+            final on = unlocked.contains(d.$1);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              color: on ? null : AppColors.surfaceHigh,
+              child: ListTile(
+                leading: Icon(
+                  on ? Icons.military_tech : Icons.lock_outline,
+                  color: on ? Colors.amber : AppColors.textSecondary,
+                  size: 32,
+                ),
+                title: Text(d.$2,
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color:
+                            on ? AppColors.ink : AppColors.textSecondary)),
+                subtitle: Text(d.$3,
+                    style: const TextStyle(fontSize: 12)),
+                trailing: on
+                    ? const Icon(Icons.check_circle, color: AppColors.success)
+                    : null,
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Mali geçmiş ekranı (aylara göre gruplu işlem defteri) ──
+class FinanceHistoryScreen extends ConsumerWidget {
+  const FinanceHistoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final txns = ref.watch(transactionsProvider).value ?? [];
+    // absMonth'a göre grupla (sıra korunur — provider desc döndürür)
+    final groups = <int, List<Transaction>>{};
+    for (final t in txns) {
+      groups.putIfAbsent(t.absMonth, () => []).add(t);
+    }
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        title: const Text('💰 Mali Geçmiş'),
+      ),
+      body: txns.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                    'Henüz mali hareket yok.\nŞarkı, konser, maaş gibi işlemler burada birikecek.',
+                    textAlign: TextAlign.center),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(12),
+              children: groups.entries.map((entry) {
+                final items = entry.value;
+                final net = items.fold<int>(0, (s, t) => s + t.amount);
+                final first = items.first;
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('${first.year}. Yıl • ${first.displayMonth}. Ay',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 15)),
+                            Text(
+                                '${net >= 0 ? "+" : ""}${fmtCount(net)}₺',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    color: net >= 0
+                                        ? AppColors.success
+                                        : AppColors.danger)),
+                          ],
+                        ),
+                        const Divider(height: 14),
+                        ...items.map((t) {
+                          final meta = _txnMeta(t.category);
+                          final income = t.amount >= 0;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              children: [
+                                Icon(meta.icon,
+                                    size: 16,
+                                    color: AppColors.textSecondary),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(t.label,
+                                      style: const TextStyle(fontSize: 13)),
+                                ),
+                                Text(
+                                    '${income ? "+" : ""}${fmtCount(t.amount)}₺',
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: income
+                                            ? AppColors.success
+                                            : AppColors.danger)),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+    );
+  }
+}
+
+// Genel aksiyon sonucu pop-up'ı (snackbar yerine — görsellik için)
+void showActionResult(BuildContext context, String message,
+    {bool success = true, String? title}) {
+  showDialog(
+    context: context,
+    builder: (dctx) => AlertDialog(
+      title: Text(title ?? (success ? '✅ Başarılı' : '⚠️ Olmadı')),
+      content: Text(message, style: const TextStyle(fontSize: 14)),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('Tamam')),
+      ],
+    ),
+  );
+}
+
+// Sosyal medya buzz pop-up'ı (snackbar yerine — görsellik için)
+void showBuzzDialog(BuildContext context, String text) {
+  showDialog(
+    context: context,
+    builder: (dctx) => AlertDialog(
+      title: const Row(
+        children: [
+          Text('🐦', style: TextStyle(fontSize: 22)),
+          SizedBox(width: 8),
+          Text('Sosyal Medyada'),
+        ],
+      ),
+      content: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.accentBlue.withAlpha(18),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.accentBlue.withAlpha(60)),
+        ),
+        child: Text(text, style: const TextStyle(fontSize: 14)),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.pop(dctx);
+            Navigator.of(dctx).push(MaterialPageRoute(
+                builder: (_) => const SocialFeedScreen()));
+          },
+          child: const Text('Akışı Gör'),
+        ),
+        TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('Kapat')),
+      ],
+    ),
+  );
+}
+
+// ── Ödül kazanma popup'ı (kupa + yazı) ──
+class _AwardDialog extends StatelessWidget {
+  final String title;
+  const _AwardDialog({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      child: Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFFF6D8), Colors.white],
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🏆', style: TextStyle(fontSize: 64)),
+            const SizedBox(height: 6),
+            const Text('ÖDÜL KAZANDIN!',
+                style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                    letterSpacing: 1.5,
+                    color: Color(0xFFB8860B))),
+            const SizedBox(height: 10),
+            Text(title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 20,
+                    color: AppColors.ink)),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFB8860B),
+                    foregroundColor: Colors.white),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Harika!'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -5250,6 +6632,32 @@ class MainMenuScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(54)),
+                    icon: const Icon(Icons.military_tech),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const GlobalAchievementsScreen())),
+                    label: const Text('Genel Başarımlar'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(54)),
+                    icon: const Icon(Icons.help_outline),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const HowToPlayScreen())),
+                    label: const Text('Nasıl Oynanır?'),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 TextButton(
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => const SettingsScreen())),
@@ -5480,6 +6888,9 @@ class CareerHistoryScreen extends ConsumerWidget {
               final awards = h.awardsWon;
               return Card(
                 child: ListTile(
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => CareerDetailScreen(history: h))),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
                   leading: CircleAvatar(
                     backgroundColor: Colors.deepPurple.shade100,
                     child: Text('#${h.careerNumber}',
@@ -5514,6 +6925,210 @@ class CareerHistoryScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+// Kariyer detayı: o kariyere ait grup/üye/şarkı istatistikleri
+final careerDetailProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, int>((ref, careerId) async {
+  final db = ref.watch(databaseProvider);
+  final group = await (db.select(db.groups)
+        ..where((t) => t.careerId.equals(careerId))
+        ..orderBy([(t) => drift.OrderingTerm.desc(t.id)])
+        ..limit(1))
+      .getSingleOrNull();
+  if (group == null) {
+    return {'members': <Map<String, dynamic>>[], 'songs': 0};
+  }
+  // Üyeler (gruba katılmış herkes — ayrılanlar dahil), katılım sırasına göre
+  final memberRows = await (db.select(db.groupMembers).join([
+    drift.innerJoin(db.playerIdols,
+        db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+    drift.innerJoin(db.generatedCharacters,
+        db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+  ])
+        ..where(db.groupMembers.groupId.equals(group.id)))
+      .get();
+  final members = memberRows
+      .map((r) => {
+            'name': r.readTable(db.generatedCharacters).name,
+            'image': r.readTable(db.generatedCharacters).imagePath,
+            'rarity': r.readTable(db.generatedCharacters).rarity,
+            'left': r.readTable(db.groupMembers).leaveMonth != null,
+          })
+      .toList();
+
+  final songs =
+      await (db.select(db.songs)..where((t) => t.groupId.equals(group.id)))
+          .get();
+  final hitSongs =
+      songs.where((s) => (s.peakChartPosition ?? 99) <= 10).length;
+  final number1 = songs.where((s) => (s.peakChartPosition ?? 99) <= 1).length;
+  final albums = await (db.select(db.albums)
+        ..where((t) => t.groupId.equals(group.id)))
+      .get();
+  final achievements =
+      await AchievementManager(db).getForCareer(careerId);
+
+  return {
+    'group': group,
+    'members': members,
+    'totalSongs': songs.length,
+    'hitSongs': hitSongs,
+    'number1': number1,
+    'albums': albums.length,
+    'achievements': achievements.map((a) => a.title).toList(),
+  };
+});
+
+// Kariyer detay ekranı (geçmişten bir karta tıklayınca)
+class CareerDetailScreen extends ConsumerWidget {
+  final CareerHistory history;
+  const CareerDetailScreen({super.key, required this.history});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final detail = ref.watch(careerDetailProvider(history.careerId));
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        title: Text(history.groupName ?? 'Kariyer #${history.careerNumber}'),
+      ),
+      body: detail.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Hata: $e')),
+        data: (d) {
+          final members =
+              (d['members'] as List).cast<Map<String, dynamic>>();
+          final achievements =
+              (d['achievements'] as List?)?.cast<String>() ?? [];
+          return ListView(
+            padding: const EdgeInsets.all(14),
+            children: [
+              // Özet kartı
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.workspace_premium,
+                              color: Colors.amber, size: 30),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(history.groupName ?? 'Grupsuz',
+                                style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text('Ajans: ${history.agencyName ?? "—"}',
+                          style: const TextStyle(
+                              color: AppColors.textSecondary)),
+                      const Divider(height: 18),
+                      Wrap(
+                        spacing: 16,
+                        runSpacing: 10,
+                        children: [
+                          _stat('Final Skor', '${history.finalScore ?? 0}'),
+                          _stat('🏆 Ödül', '${history.awardsWon}'),
+                          _stat('Süre', '${history.monthsPlayed ?? 0} ay'),
+                          _stat('Popülarite',
+                              fmtCount(history.finalPopularity ?? 0)),
+                          if (history.peakChartPosition != null)
+                            _stat('Zirve', '#${history.peakChartPosition}'),
+                          _stat('Toplam Şarkı', '${d['totalSongs'] ?? 0}'),
+                          _stat('Hit (Top 10)', '${d['hitSongs'] ?? 0}'),
+                          _stat('#1 Şarkı', '${d['number1'] ?? 0}'),
+                          _stat('Albüm', '${d['albums'] ?? 0}'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text('Grup Üyeleri (${members.length})',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              ...members.map((m) => Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      leading: CharacterAvatar(
+                        imagePath: m['image'] as String?,
+                        initial: m['name'] as String,
+                        size: 42,
+                        tint: AppTheme.rarityColor(m['rarity'] as String)
+                            .withAlpha(38),
+                      ),
+                      title: Text(m['name'] as String,
+                          style:
+                              const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(m['rarity'] as String),
+                      trailing: (m['left'] as bool)
+                          ? const Text('ayrıldı',
+                              style: TextStyle(
+                                  fontSize: 12, color: AppColors.danger))
+                          : const Text('kadroda',
+                              style: TextStyle(
+                                  fontSize: 12, color: AppColors.success)),
+                    ),
+                  )),
+              if (achievements.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text('Başarımlar (${achievements.length})',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: achievements
+                      .map((t) => Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withAlpha(28),
+                              borderRadius: BorderRadius.circular(20),
+                              border:
+                                  Border.all(color: AppColors.primary),
+                            ),
+                            child: Text(t,
+                                style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary)),
+                          ))
+                      .toList(),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _stat(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(value,
+            style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w900,
+                color: AppColors.primary)),
+        Text(label,
+            style: const TextStyle(
+                fontSize: 11, color: AppColors.textSecondary)),
+      ],
     );
   }
 }

@@ -166,6 +166,8 @@ class PlayerIdols extends Table {
   IntColumn get loyalty => integer().withDefault(const Constant(70))();
   // Oyun içi büyüyen bireysel şöhret. Etkili şöhret = char.startingFame + bu.
   IntColumn get popularityBonus => integer().withDefault(const Constant(0))();
+  // Rakip transfer baskısıyla yükseltilen maaş zammı (aylık maaşa eklenir)
+  IntColumn get salaryBonus => integer().withDefault(const Constant(0))();
   TextColumn get status => text().withDefault(const Constant('active'))();
 }
 
@@ -220,6 +222,12 @@ class Groups extends Table {
   // Fandom: hayran kitlesi adı + sadakati (0..100)
   TextColumn get fandomName => text().nullable()();
   IntColumn get fandomLoyalty => integer().withDefault(const Constant(50))();
+
+  // Bu haftaki takipçi değişimi (UI'da +/- gösterimi için)
+  IntColumn get lastFollowerDelta => integer().withDefault(const Constant(0))();
+  // Rodez ile husumet ısısı (her atışmada artar, skandala döner)
+  IntColumn get rodezFeud => integer().withDefault(const Constant(0))();
+  IntColumn get lastRodezMonth => integer().nullable()();
 }
 
 @TableIndex(name: 'idx_group_members_group', columns: {#groupId})
@@ -271,6 +279,32 @@ class Achievements extends Table {
   List<Set<Column>> get uniqueKeys => [
         {careerId, achKey}
       ];
+}
+
+// Genel (kariyerler-üstü) başarımlar — ana menüde gösterilir, kalıcıdır.
+class GlobalAchievements extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get achKey => text()();
+  TextColumn get title => text()();
+  IntColumn get unlockedCareerNumber =>
+      integer().withDefault(const Constant(0))();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {achKey}
+      ];
+}
+
+// Mali işlem defteri (her para hareketi kaydedilir → ay sonu döküm)
+class Transactions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  IntColumn get absMonth => integer()(); // gruplama (mutlak ay)
+  IntColumn get displayMonth => integer()(); // 1..12
+  IntColumn get year => integer()();
+  TextColumn get category => text()(); // song|album|concert|tour|pr|vacation|salary_idol|salary_coach|broadcast|stream|sponsor|event
+  TextColumn get label => text()();
+  IntColumn get amount => integer()(); // + gelir, - gider
 }
 
 // Sosyal medya gönderileri (her hafta birikir, silinmez)

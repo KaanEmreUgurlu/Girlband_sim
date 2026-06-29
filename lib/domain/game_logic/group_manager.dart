@@ -2,6 +2,7 @@
 import 'dart:math';
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
+import 'global_achievement_manager.dart';
 
 /// Grup kurma, grup istatistikleri (güç + kimya), rakip karşılaştırması
 /// ve aylık popülarite trajektorisi.
@@ -14,6 +15,21 @@ class GroupManager {
           ..where((t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
+  }
+
+  /// PRESTİJ VERGİSİ: takipçi + popülarite arttıkça TÜM masraflar (koç/şarkı/
+  /// konser/PR/tatil/albüm) bu çarpanla artar → geç oyun "para basmaz".
+  /// Düşük prestij ~1.0 (erken oyun aynı), yüksek prestij 5.0'a kadar.
+  static double costMultiplierFor(int followers, int popularity) {
+    return (1.0 + followers / 450000.0 + popularity / 1800000.0)
+        .clamp(1.0, 5.0);
+  }
+
+  /// Aktif gruba göre anlık masraf çarpanı (grup yoksa 1.0 = erken oyun).
+  Future<double> currentCostMultiplier(int careerId) async {
+    final g = await getActiveGroup(careerId);
+    if (g == null) return 1.0;
+    return costMultiplierFor(g.socialFollowers, g.totalPopularity);
   }
 
   // ---------------- GRUP KURMA ----------------
@@ -187,9 +203,11 @@ class GroupManager {
   double popGainFactor(int currentPop, int rivalPop) {
     if (rivalPop <= 0) return 1.0;
     final ratio = currentPop / rivalPop;
-    if (ratio < 0.7) return 1.0;
-    if (ratio >= 1.0) return 0.25;
-    return (1.0 - (ratio - 0.7) / 0.3 * 0.7).clamp(0.3, 1.0);
+    // Rakibe yaklaştıkça kazanç çok daha sert düşer (son düzlük çetin):
+    // 0.45 altı tam hız, 0.45..1.0 arası 1.0 → 0.12'ye iner, geçtiyse 0.1.
+    if (ratio < 0.45) return 1.0;
+    if (ratio >= 1.0) return 0.1;
+    return (1.0 - (ratio - 0.45) / 0.55 * 0.88).clamp(0.12, 1.0);
   }
 
   /// Bu kariyer için anlık popülarite kazanç çarpanı (konser/tur/albüm/trajektori
@@ -419,7 +437,9 @@ class GroupManager {
       final gm = row.readTable(db.groupMembers);
       final idol = row.readTable(db.playerIdols);
       final ch = row.readTable(db.generatedCharacters);
-      if (idol.loyalty < 12) {
+      // Sadakat dibe vurursa ayrılır (moral krizi ayrı bir karar olayıyla işlenir).
+      final lowLoyalty = idol.loyalty < 12;
+      if (lowLoyalty) {
         await (db.update(db.groupMembers)..where((t) => t.id.equals(gm.id)))
             .write(GroupMembersCompanion(leaveMonth: Value(month)));
         await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
@@ -439,6 +459,9 @@ class GroupManager {
               impactValue: const Value(-50),
               resolved: const Value(true),
             ));
+        // Ayrılığın bedeli: takipçi/popülarite düşer + fanlar tepki verir
+        await applyDepartureFallout(
+            careerId, ch.name, ch.startingFame + idol.popularityBonus, month);
       }
     }
 
@@ -453,6 +476,46 @@ class GroupManager {
       return (departed: departed, disbanded: true);
     }
     return (departed: departed, disbanded: false);
+  }
+
+  /// Üye ayrılığının bedeli: takipçi + popülarite düşer, ivme kırılır, fanlar
+  /// tepki gösterir (fandom sadakati düşer). Şöhretli üye giderse daha sert.
+  Future<void> applyDepartureFallout(
+      int careerId, String name, int memberFame, int month) async {
+    final g = await getActiveGroup(careerId);
+    if (g == null) return;
+    // Şöhret ne kadar büyükse o kadar çok hayran ayrılır (%8..%22 takipçi)
+    final famePct = (0.08 + (memberFame / 100.0) * 0.14).clamp(0.08, 0.22);
+    final followerLoss = (g.socialFollowers * famePct).round();
+    final popLoss = (g.totalPopularity * (famePct * 0.8)).round();
+    await (db.update(db.groups)..where((t) => t.id.equals(g.id))).write(
+      GroupsCompanion(
+        socialFollowers:
+            Value((g.socialFollowers - followerLoss).clamp(0, 1 << 31)),
+        totalPopularity:
+            Value((g.totalPopularity - popLoss).clamp(0, 1 << 31)),
+        fandomLoyalty: Value((g.fandomLoyalty - 10).clamp(0, 100)),
+        scandalHeat: Value((g.scandalHeat + 8).clamp(0, 100)),
+      ),
+    );
+    await db.into(db.events).insert(EventsCompanion.insert(
+          careerId: careerId,
+          groupId: Value(g.id),
+          eventType: 'fan_outrage',
+          category: const Value('social'),
+          title: 'Fanlar Ayağa Kalktı! 💔',
+          description: Value(
+              '$name\'in ayrılığına hayranlar büyük tepki gösterdi. Takipçi -${_fmtK(followerLoss)}, popülarite -${_fmtK(popLoss)}. Sosyal medya karıştı.'),
+          monthOccurred: month,
+          impactValue: Value(-followerLoss),
+          resolved: const Value(true),
+        ));
+  }
+
+  static String _fmtK(int n) {
+    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(0)}K';
+    return '$n';
   }
 
   /// Tek bir üyeyi gruptan çıkarır. Aktif üye 3'ün altına düşerse grup dağılır.
@@ -474,6 +537,9 @@ class GroupManager {
           ..where(db.playerIdols.id.equals(idolId)))
         .getSingleOrNull();
     final name = charRow?.readTable(db.generatedCharacters).name ?? 'Üye';
+    final idolRow = charRow?.readTable(db.playerIdols);
+    final ch = charRow?.readTable(db.generatedCharacters);
+    final fame = (ch?.startingFame ?? 0) + (idolRow?.popularityBonus ?? 0);
 
     if (gmRow != null) {
       await (db.update(db.groupMembers)..where((t) => t.id.equals(gmRow.id)))
@@ -493,6 +559,8 @@ class GroupManager {
           impactValue: const Value(-30),
           resolved: const Value(true),
         ));
+    // Ayrılığın bedeli (şöhretli üye giderse fanlar daha sert tepki verir)
+    await applyDepartureFallout(careerId, name, fame, month);
 
     final remaining = await (db.select(db.groupMembers)
           ..where(
@@ -727,6 +795,9 @@ class GroupManager {
         .getSingleOrNull();
     if (career == null) return;
 
+    // Kariyer bitişi genel başarımları (kusursuz kariyer, hanedan vb.)
+    await GlobalAchievementManager(db).checkOnCareerEnd(careerId);
+
     // Bu kariyere ait en güncel grup (aktif ya da dağılmış)
     final group = await (db.select(db.groups)
           ..where((t) => t.careerId.equals(careerId))
@@ -779,8 +850,26 @@ class GroupManager {
         );
   }
 
+  /// Bir albümde zirvesi ≤10 olan en az bir şarkı varsa o albüm "hit" sayılır.
+  Future<int> _hitAlbumCount(int groupId) async {
+    final albums =
+        await (db.select(db.albums)..where((t) => t.groupId.equals(groupId)))
+            .get();
+    int count = 0;
+    for (final a in albums) {
+      final hit = await (db.select(db.songs)
+            ..where((t) =>
+                t.albumId.equals(a.id) &
+                t.peakChartPosition.isSmallerOrEqualValue(10))
+            ..limit(1))
+          .getSingleOrNull();
+      if (hit != null) count++;
+    }
+    return count;
+  }
+
   /// Yıl sonu ödülü: rakibi geçtiysen ya da itibar çok yüksekse "Yılın Grubu".
-  /// (won, title) döner; kazanırsa ödülleri/bonusları uygular.
+  /// Şart: 1M takipçi + en az 1 hit albüm. (won, title) döner.
   Future<({bool won, String title})> runYearEndAwards(
       int careerId, int month, int year) async {
     final g = await getActiveGroup(careerId);
@@ -790,7 +879,12 @@ class GroupManager {
     final beatRival = rival.popularity > 0 && g.totalPopularity >= rival.popularity;
     final highRep = g.reputation >= 85;
 
-    if (!beatRival && !highRep) {
+    // ZORUNLU ŞARTLAR: en az 1M takipçi + en az 1 hit albüm (title track peak ≤ 10)
+    final hasMillion = g.socialFollowers >= 1000000;
+    final hitAlbumCount = await _hitAlbumCount(g.id);
+    final eligible = hasMillion && hitAlbumCount >= 1;
+
+    if (!eligible || (!beatRival && !highRep)) {
       // Aday oldun ama kazanamadın (akışa düş)
       await db.into(db.events).insert(EventsCompanion.insert(
             careerId: careerId,
@@ -798,8 +892,9 @@ class GroupManager {
             eventType: 'award_lost',
             category: const Value('pr'),
             title: '🏆 ${year - 1}. Yıl Ödülleri',
-            description: const Value(
-                'Yılın Grubu adaylığına kaldınız ama ödülü kaçırdınız. Gelecek yıl tekrar!'),
+            description: Value(eligible
+                ? 'Yılın Grubu adaylığına kaldınız ama ödülü kaçırdınız. Gelecek yıl tekrar!'
+                : 'Yılın Grubu şartlarını karşılayamadınız (1M takipçi + 1 hit albüm gerekiyor).'),
             monthOccurred: month,
             resolved: const Value(true),
           ));

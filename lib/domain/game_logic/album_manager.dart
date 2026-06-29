@@ -2,6 +2,7 @@
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 import 'group_manager.dart';
+import 'ledger.dart';
 
 /// Albüm sistemi: albüme dahil edilmemiş ("single") şarkıları derleyip albüm
 /// yapar. Albüm tek tek single'dan daha büyük popülarite/takipçi getirir ve
@@ -62,9 +63,18 @@ class AlbumManager {
         .getSingleOrNull();
     final followers = g?.socialFollowers ?? 0;
 
-    final cost = costFor(sel.length);
+    final costMult = g == null
+        ? 1.0
+        : GroupManager.costMultiplierFor(g.socialFollowers, g.totalPopularity);
+    final cost = (costFor(sel.length) * costMult).round();
     final salesMult = (0.7 + followers / 400000.0).clamp(0.7, 2.8);
-    final salesIncome = (totalQ * 55 * m.sales * salesMult).round();
+    // İtibar + skandal satışı etkiler (düşük itibar/yüksek skandal → az satış)
+    final repMult = g == null ? 1.0 : (0.6 + g.reputation / 100.0);
+    final scandalMult = g == null
+        ? 1.0
+        : (g.scandalHeat >= 80 ? 0.5 : (g.scandalHeat >= 50 ? 0.75 : 1.0));
+    final salesIncome =
+        (totalQ * 55 * m.sales * salesMult * repMult * scandalMult).round();
     final popBoost = (totalQ * 1000 * m.pop).round();
     final followerGain = (totalQ * 320 * m.follower).round();
     return (
@@ -86,7 +96,8 @@ class AlbumManager {
     final w = await (db.select(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .getSingleOrNull();
-    final cost = costFor(songIds.length);
+    final mult = await GroupManager(db).currentCostMultiplier(careerId);
+    final cost = (costFor(songIds.length) * mult).round();
     if (w == null || w.fanPoints < cost) {
       return (ok: false, reason: 'Yetersiz bütçe (gerekli: $cost₺).');
     }
@@ -111,14 +122,23 @@ class AlbumManager {
     final totalQ = songs.fold<int>(0, (s, x) => s + (x.qualityScore ?? 0));
     final avgQ = tracks == 0 ? 0 : (totalQ / tracks).round();
     final m = _conceptMods(concept);
-    final cost = costFor(tracks);
 
     final factor = await GroupManager(db).currentPopGainFactor(careerId);
     final g0 = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))
         .getSingleOrNull();
     final followers0 = g0?.socialFollowers ?? 0;
+    final costMult = g0 == null
+        ? 1.0
+        : GroupManager.costMultiplierFor(
+            g0.socialFollowers, g0.totalPopularity);
+    final cost = (costFor(tracks) * costMult).round();
     final salesMult = (0.7 + followers0 / 400000.0).clamp(0.7, 2.8);
-    final salesIncome = (totalQ * 55 * m.sales * salesMult).round();
+    final repMult = g0 == null ? 1.0 : (0.6 + g0.reputation / 100.0);
+    final scandalMult = g0 == null
+        ? 1.0
+        : (g0.scandalHeat >= 80 ? 0.5 : (g0.scandalHeat >= 50 ? 0.75 : 1.0));
+    final salesIncome =
+        (totalQ * 55 * m.sales * salesMult * repMult * scandalMult).round();
     final popBoost = (totalQ * 1000 * m.pop * factor).round();
     final followerGain = (totalQ * 320 * m.follower).round();
 
@@ -132,6 +152,8 @@ class AlbumManager {
             ..where((t) => t.careerId.equals(careerId)))
           .write(CurrencyWalletsCompanion(fanPoints: Value(newBal)));
     }
+    await Ledger.record(db, careerId, 'album', 'Albüm yapımı: $title', -cost);
+    await Ledger.record(db, careerId, 'album', 'Albüm satışı: $title', salesIncome);
 
     final albumId = await db.into(db.albums).insert(AlbumsCompanion.insert(
           groupId: groupId,

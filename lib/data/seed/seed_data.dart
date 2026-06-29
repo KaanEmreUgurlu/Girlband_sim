@@ -7,7 +7,7 @@ List<NamePoolCompanion> get startingNames => const [
   'Elif', 'Zeynep', 'Defne', 'Asya', 'Aylin', 'Cemre', 'Duru', 'Ece',
   'Nehir', 'Mira', 'Lara', 'Ada', 'Eylül', 'Naz', 'İpek', 'Melis',
   'Selin', 'Derin', 'Yağmur', 'Buse', 'Su', 'Beren', 'Ela', 'Azra',
-  'Bade', 'Maya', 'Pera', 'Rüya', 'Sena', 'Nazlı', 'Umay', 'Çağla',
+  'Bade', 'İmge', 'Pera', 'Rüya', 'Sena', 'Nazlı', 'Umay', 'Çağla',
   'Damla', 'Esma', 'Gökçe', 'Hira', 'İklim', 'Kumsal', 'Leyla', 'Müge',
   'Nisa', 'Öykü', 'Pınar', 'Reyhan', 'Şevval', 'Tuana', 'Yade', 'Ecrin',
   'Alya', 'Beliz', 'Ceylin', 'Dila', 'Efnan', 'Feray', 'Gizem', 'Helin',
@@ -47,8 +47,10 @@ List<RivalsCompanion> get startingRivals => [
 ];
 
 List<RivalMilestonesCompanion> get startingMilestones => [
-  const RivalMilestonesCompanion(rivalId: Value(1), month: Value(1),  popularityValue: Value(1800000)),
-  const RivalMilestonesCompanion(rivalId: Value(1), month: Value(36), popularityValue: Value(2800000)),
+  // Manifesto yüksek başlar ve SÜREKLI büyür → yakalaması zor hareketli hedef
+  const RivalMilestonesCompanion(rivalId: Value(1), month: Value(1),  popularityValue: Value(2300000)),
+  const RivalMilestonesCompanion(rivalId: Value(1), month: Value(18), popularityValue: Value(3500000)),
+  const RivalMilestonesCompanion(rivalId: Value(1), month: Value(36), popularityValue: Value(5000000)),
 ];
 
 List<CardPacksCompanion> get startingPacks => [

@@ -4,6 +4,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter/material.dart';
 import '../../data/database/app_database.dart';
 import 'group_manager.dart';
+import 'social_manager.dart';
+import 'ledger.dart';
 
 // ─── Seçim modelleri ──────────────────────────────────────────────────────────
 
@@ -56,6 +58,7 @@ class SongReleaseResult {
   final String? scandalDesc;
   final int finalQuality;
   final bool flopped; // kalite çok düşük → listeye giremedi, gelir yok
+  final String? buzzHeadline; // sosyal medyada öne çıkan twit (bildirim)
 
   const SongReleaseResult({
     required this.song,
@@ -63,6 +66,7 @@ class SongReleaseResult {
     this.scandalDesc,
     required this.finalQuality,
     this.flopped = false,
+    this.buzzHeadline,
   });
 }
 
@@ -335,12 +339,23 @@ class SongManager {
       baseReleaseCost + (hasMusicVideo ? musicVideoCost : 0);
 
   /// Şu an şarkı çıkarılabilir mi? (Ayda 1 şarkı kuralı + bütçe)
+  static const int fatigueBlockThreshold = 80;
+
   Future<({bool ok, String reason})> canRelease(
       int careerId, int absMonth, int cost) async {
     final group = await _activeGroup(careerId);
     if (group == null) return (ok: false, reason: 'Önce grup kur.');
     if (group.lastReleaseMonth != null && absMonth <= group.lastReleaseMonth!) {
       return (ok: false, reason: 'Bu ay zaten şarkı çıkardın. Gelecek ay tekrar.');
+    }
+    // Ekip çok yorgunsa şarkı çıkaramaz → mola/tatil ver ya da zaman geçir
+    final avgFat = await _avgFatigue(group.id);
+    if (avgFat >= fatigueBlockThreshold) {
+      return (
+        ok: false,
+        reason:
+            'Ekip tükenmiş durumda (yorgunluk ${avgFat.round()}). Tatil ver ya da dinlendir, sonra şarkı çıkar.'
+      );
     }
     final w = await (db.select(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
@@ -349,6 +364,20 @@ class SongManager {
       return (ok: false, reason: 'Yetersiz bütçe (gerekli: $cost₺).');
     }
     return (ok: true, reason: '');
+  }
+
+  Future<double> _avgFatigue(int groupId) async {
+    final rows = await (db.select(db.groupMembers).join([
+      innerJoin(
+          db.playerIdols, db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+    ])
+          ..where(db.groupMembers.groupId.equals(groupId) &
+              db.groupMembers.leaveMonth.isNull()))
+        .get();
+    if (rows.isEmpty) return 0;
+    final total = rows.fold<int>(
+        0, (s, r) => s + r.readTable(db.playerIdols).fatigue);
+    return total / rows.length;
   }
 
   /// Grubun efektif disiplin ortalamaları.
@@ -432,8 +461,9 @@ class SongManager {
     final big5 = await _groupAvgBig5(groupId);
     final disc = await groupDisciplineAvg(groupId);
 
-    // Maliyeti düş
-    final cost = releaseCost(hasMusicVideo: hasMusicVideo);
+    // Maliyeti düş (prestij vergisiyle ölçeklenir)
+    final mult = await GroupManager(db).currentCostMultiplier(careerId);
+    final cost = (releaseCost(hasMusicVideo: hasMusicVideo) * mult).round();
     final w = await (db.select(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .getSingleOrNull();
@@ -443,6 +473,8 @@ class SongManager {
           .write(CurrencyWalletsCompanion(
               fanPoints: Value((w.fanPoints - cost).clamp(0, 1 << 31))));
     }
+    await Ledger.record(db, careerId, 'song',
+        'Şarkı yapımı: $title${hasMusicVideo ? " (klipli)" : ""}', -cost);
 
     // Deneysel: başarı şansı grup AÇIKLIĞINA bağlı
     int lyricQ = lyricOption.qualityBonus;
@@ -510,6 +542,9 @@ class SongManager {
     final members = await (db.select(db.groupMembers)
           ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
         .get();
+    // Şarkı yapımı YORUCUDUR: klipli daha çok. Yorgunluk biriktikçe yeni şarkı
+    // çıkmaz (canRelease engeller) → mola/tatil ya da zaman gerekir.
+    final fatigueAdd = hasMusicVideo ? 26 : 18;
     for (final m in members) {
       final idol = await (db.select(db.playerIdols)
             ..where((t) => t.id.equals(m.idolId)))
@@ -518,6 +553,7 @@ class SongManager {
       await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
           .write(PlayerIdolsCompanion(
         mood: Value((idol.mood + moodDelta).clamp(0, 100)),
+        fatigue: Value((idol.fatigue + fatigueAdd).clamp(0, 100)),
       ));
     }
 
@@ -551,6 +587,10 @@ class SongManager {
       }
     }
 
+    // Sosyal medyada şarkı twitleri (1'i bildirim olarak öne çıkar)
+    final buzz = await SocialManager(db)
+        .addSongBuzz(careerId, groupId, title, rawQ >= 65, flops);
+
     final song = (await (db.select(db.songs)..where((t) => t.id.equals(id)))
         .getSingleOrNull())!;
     return SongReleaseResult(
@@ -559,6 +599,7 @@ class SongManager {
       scandalDesc: scandalDesc,
       flopped: flops,
       finalQuality: rawQ,
+      buzzHeadline: buzz,
     );
   }
 
@@ -654,10 +695,20 @@ class SongManager {
     return bonus;
   }
 
+  // BÜYÜDÜKÇE GİDER ARTAR: ünlü idoller daha pahalı (takipçi+popülarite çarpanı)
+  // + rakip baskısıyla yükseltilen salaryBonus. Döküm ile aynı toplamı verir.
   Future<int> computeIdolSalaries(int careerId) async {
-    final group = await _activeGroup(careerId);
-    if (group == null) return 0;
+    final b = await idolSalaryBreakdown(careerId);
+    return b.total;
+  }
 
+  /// Maaş dökümü (grup sekmesinde "kime ne kadar, neden" gösterimi).
+  Future<({List<({String name, String rarity, int base, int bonus, int total})> rows, double growthMult, int total})>
+      idolSalaryBreakdown(int careerId) async {
+    final group = await _activeGroup(careerId);
+    if (group == null) {
+      return (rows: <({String name, String rarity, int base, int bonus, int total})>[], growthMult: 1.0, total: 0);
+    }
     final rows = await (db.select(db.groupMembers).join([
       innerJoin(
           db.playerIdols, db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
@@ -667,18 +718,27 @@ class SongManager {
           ..where(db.groupMembers.groupId.equals(group.id) &
               db.groupMembers.leaveMonth.isNull()))
         .get();
-
-    int base = 0;
+    final growthMult = (1.0 +
+            (group.socialFollowers / 400000.0) +
+            (group.totalPopularity / 1500000.0))
+        .clamp(1.0, 4.0);
+    final out = <({String name, String rarity, int base, int bonus, int total})>[];
+    int total = 0;
     for (final row in rows) {
       final char = row.readTable(db.generatedCharacters);
-      base += _salaryByRarity(char.rarity);
+      final idol = row.readTable(db.playerIdols);
+      final b = _salaryByRarity(char.rarity);
+      final t = (b * growthMult).round() + idol.salaryBonus;
+      total += t;
+      out.add((
+        name: char.name,
+        rarity: char.rarity,
+        base: b,
+        bonus: idol.salaryBonus,
+        total: t
+      ));
     }
-    // BÜYÜDÜKÇE GİDER ARTAR: ünlü idoller daha pahalı. Takipçi + popülariteye
-    // göre maaş çarpanı (1.0 → ~3.0). Oyun ilerledikçe kolaylaşmasın diye.
-    final double growthMult = 1.0 +
-        (group.socialFollowers / 400000.0) +
-        (group.totalPopularity / 1500000.0);
-    return (base * growthMult.clamp(1.0, 4.0)).round();
+    return (rows: out, growthMult: growthMult.toDouble(), total: total);
   }
 
   Future<List<Song>> getSongsForGroup(int groupId) {

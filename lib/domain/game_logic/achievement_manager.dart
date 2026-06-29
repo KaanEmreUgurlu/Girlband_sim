@@ -11,9 +11,13 @@ class AchievementManager {
   // (key, başlık)
   static const List<(String, String)> defs = [
     ('first_song', 'İlk Single 🎵'),
-    ('first_hit', 'İlk Hit — #1 🚀'),
+    ('first_hit', 'İlk Hit — Top 10 🔟'),
+    ('mega_hit', 'Mega Hit — #1 🚀'),
     ('first_album', 'İlk Albüm 💿'),
+    ('hit_album', 'Hit Albüm 🏅'),
+    ('chart_domination', 'Listede 3 Hit Aynı Anda 📈'),
     ('followers_100k', '100K Takipçi'),
+    ('followers_500k', '500K Takipçi 🌟'),
     ('followers_1m', '1M Takipçi 🔥'),
     ('beat_rival', 'Rakibi Geçtin ⚔️'),
     ('award', 'Yılın Grubu 🏆'),
@@ -55,6 +59,7 @@ class AchievementManager {
 
     if (group != null) {
       if (group.socialFollowers >= 100000) unlocked.add('followers_100k');
+      if (group.socialFollowers >= 500000) unlocked.add('followers_500k');
       if (group.socialFollowers >= 1000000) unlocked.add('followers_1m');
       if (group.reputation >= 90) unlocked.add('rep_max');
 
@@ -62,15 +67,39 @@ class AchievementManager {
             ..where((t) => t.groupId.equals(group.id)))
           .get();
       if (songs.isNotEmpty) unlocked.add('first_song');
-      if (songs.any((s) => (s.peakChartPosition ?? 99) <= 1)) {
+      if (songs.any((s) => (s.peakChartPosition ?? 99) <= 10)) {
         unlocked.add('first_hit');
       }
+      if (songs.any((s) => (s.peakChartPosition ?? 99) <= 1)) {
+        unlocked.add('mega_hit');
+      }
+      // Aynı anda listede 3+ hit (top 10)
+      final liveHits =
+          songs.where((s) => (s.currentChartPosition ?? 99) <= 10).length;
+      if (liveHits >= 3) unlocked.add('chart_domination');
 
       final albums = await (db.select(db.albums)
             ..where((t) => t.groupId.equals(group.id))
             ..limit(1))
           .get();
       if (albums.isNotEmpty) unlocked.add('first_album');
+
+      // Hit albüm: zirvesi ≤10 olan şarkısı bulunan albüm
+      final allAlbums = await (db.select(db.albums)
+            ..where((t) => t.groupId.equals(group.id)))
+          .get();
+      for (final a in allAlbums) {
+        final hit = await (db.select(db.songs)
+              ..where((t) =>
+                  t.albumId.equals(a.id) &
+                  t.peakChartPosition.isSmallerOrEqualValue(10))
+              ..limit(1))
+            .getSingleOrNull();
+        if (hit != null) {
+          unlocked.add('hit_album');
+          break;
+        }
+      }
 
       final members = await (db.select(db.groupMembers)
             ..where((t) =>

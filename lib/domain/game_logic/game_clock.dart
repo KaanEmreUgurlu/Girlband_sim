@@ -11,6 +11,7 @@ import 'group_manager.dart';
 import 'song_manager.dart';
 import 'event_engine.dart';
 import 'achievement_manager.dart';
+import 'global_achievement_manager.dart';
 import 'social_manager.dart';
 
 final gameClockProvider = Provider<GameClock>((ref) {
@@ -26,6 +27,7 @@ class GameClock {
   late final SongManager _songs;
   late final EventEngine _events;
   late final AchievementManager _achievements;
+  late final GlobalAchievementManager _globalAch;
   late final SocialManager _social;
   final Random _random = Random();
 
@@ -40,6 +42,7 @@ class GameClock {
     _songs = SongManager(db);
     _events = EventEngine(db);
     _achievements = AchievementManager(db);
+    _globalAch = GlobalAchievementManager(db);
     _social = SocialManager(db);
   }
 
@@ -124,6 +127,10 @@ class GameClock {
     final report = TrainingReport();
     report.isNewMonth = isNewMonth;
 
+    // Hafta başı takipçi sayısı (haftalık +/- değişimi için)
+    final startGroup = await _group.getActiveGroup(currentCareer.id);
+    final startFollowers = startGroup?.socialFollowers ?? 0;
+
     // ── HER HAFTA: GELİŞİM (eğitim) ──
     report.totalGain = await _training.runWeeklyTraining(currentCareer.id);
 
@@ -186,6 +193,11 @@ class GameClock {
         report.scandalPressure =
             await _group.applyScandalPressure(currentCareer.id, nextMonth);
 
+        // Moral 20 altı uyarılar (popup) + moral 10 altı "ayrılmak istiyor" kararı
+        report.lowMoraleWarnings =
+            await _events.lowMoraleMembers(currentCareer.id);
+        await _events.maybeGenerateMoraleQuit(currentCareer.id, nextMonth);
+
         // Düşük sadakatli üyeler ayrılabilir / grup dağılabilir
         final dep = await _group.checkMemberDepartures(
             currentCareer.id, nextMonth);
@@ -207,6 +219,16 @@ class GameClock {
       report.newAchievements =
           await _achievements.checkAndUnlock(currentCareer.id, absMonth);
 
+      // Genel (kalıcı) başarımlar + ANA HEDEF: tüm kariyer başarımları
+      report.newGlobalAchievements =
+          await _globalAch.checkDuringPlay(currentCareer.id);
+      final careerAchCount =
+          (await _achievements.getForCareer(currentCareer.id)).length;
+      // "Koleksiyoncu" bu turda açıldıysa oyun KAZANILDI sayılır
+      report.careerGoalReached = report.newGlobalAchievements
+              .contains(GlobalAchievementManager.titleOf('completionist')) &&
+          careerAchCount >= AchievementManager.defs.length;
+
       // Sosyal medya: her hafta yeni yorumlar BİRİKİR (debüt sonrası)
       final absWeek = (nextYear - 1) * 48 + (nextMonth - 1) * 4 + nextWeek;
       await _social.generateWeeklyPosts(
@@ -218,6 +240,17 @@ class GameClock {
             await _group.maybeMonthlyAward(currentCareer.id, nextMonth);
         report.newspaperHeadline =
             await _group.maybeNewspaperHeadline(currentCareer.id, nextMonth);
+      }
+    }
+
+    // Haftalık takipçi değişimini hesapla + kaydet (UI'da +/- gösterimi)
+    if (!report.groupDisbanded) {
+      final endGroup = await _group.getActiveGroup(currentCareer.id);
+      if (endGroup != null) {
+        final delta = endGroup.socialFollowers - startFollowers;
+        report.followerDelta = delta;
+        await (db.update(db.groups)..where((t) => t.id.equals(endGroup.id)))
+            .write(GroupsCompanion(lastFollowerDelta: Value(delta)));
       }
     }
 
@@ -292,6 +325,7 @@ class GameClock {
     dst.idolSalaryDebt = src.idolSalaryDebt;
     dst.endingBalance = src.endingBalance;
     dst.quitCoaches = src.quitCoaches;
+    dst.sponsorIncome = src.sponsorIncome;
     // totalGain HAFTALIK set edilir, ekonomi raporundan KOPYALANMAZ
   }
 }

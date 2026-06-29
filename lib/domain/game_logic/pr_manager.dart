@@ -4,6 +4,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter/material.dart';
 import '../../data/database/app_database.dart';
 import 'event_engine.dart';
+import 'group_manager.dart';
+import 'ledger.dart';
 
 /// Sponsor teklifi şablonu (havuzdan rastgele 3'ü oyuncuya sunulur).
 class SponsorOffer {
@@ -78,9 +80,9 @@ class PRManager {
       color: Colors.green,
       // Gelir düşürüldü + itibar maliyeti arttı: sık yapınca itibar düşer,
       // takipçi/gelir erir (haftalık 2 PR limitiyle birlikte sınırsız para biter).
-      effect: EventEffect(money: 2000, followers: 2000, reputation: -5),
+      effect: EventEffect(money: 5000, followers: 2000, reputation: -5),
       backfireChance: 0.12,
-      backfireEffect: EventEffect(money: 800, reputation: -10, scandalHeat: 10),
+      backfireEffect: EventEffect(money: 2000, reputation: -10, scandalHeat: 10),
     ),
     PRCampaign(
       key: 'fan_meeting',
@@ -282,10 +284,48 @@ class PRManager {
           monthOccurred: month,
           resolved: const Value(true),
         ));
+
+    // Fanların sevmediği marka (itibar/sadakat eksisi) → tepki + ekstra sadakat kaybı
+    if (offer.repDelta < 0 || offer.loyaltyDelta < 0) {
+      await _insertSponsorBacklash(careerId, group, offer);
+    }
     return PRResult(
         success: true,
         message:
             '${offer.name} ile anlaştın! $sponsorDurationMonths ay aylık +$income₺$repStr.');
+  }
+
+  /// Tartışmalı sponsor → hayranlar 2 tepki twiti atar + ekstra sadakat kaybı.
+  Future<void> _insertSponsorBacklash(
+      int careerId, Group group, SponsorOffer offer) async {
+    final career = await (db.select(db.playerCareers)
+          ..where((t) => t.id.equals(careerId)))
+        .getSingleOrNull();
+    if (career == null) return;
+    final fan = group.fandomName ?? 'Hayranlar';
+    final absWeek = (career.currentYear - 1) * 48 +
+        (career.currentMonth - 1) * 4 +
+        career.currentWeek;
+    final texts = [
+      '${offer.name} ile mi anlaştık?? Bu markayı hiç sevmiyorum, hayal kırıklığı 😞',
+      '${offer.name} sponsorluğu cidden gerekli miydi? Fandom olarak rahatsızız.',
+      'Para her şey değil... ${offer.name} bize göre bir marka değil 🙄 #boykot',
+    ]..shuffle(_rng);
+    for (final t in texts.take(2)) {
+      await db.into(db.socialPosts).insert(SocialPostsCompanion.insert(
+            careerId: careerId,
+            absWeek: absWeek,
+            postType: 'fan',
+            displayName: fan,
+            handle: '@${fan.toLowerCase().replaceAll(' ', '_')}',
+            content: t,
+            avatarEmoji: '💔',
+          ));
+    }
+    // Tartışmalı markayla anlaşmak ekstra sadakat aşındırır
+    await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
+        GroupsCompanion(
+            fandomLoyalty: Value((group.fandomLoyalty - 5).clamp(0, 100))));
   }
 
   /// Kampanyayı çalıştırır. Bütçe yetmezse success=false döner.
@@ -302,17 +342,24 @@ class PRManager {
     final wallet = await (db.select(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .getSingleOrNull();
-    if (wallet == null || wallet.fanPoints < c.cost) {
+    // Prestij vergisi: büyük grup = pahalı PR
+    final costMult = GroupManager.costMultiplierFor(
+        group.socialFollowers, group.totalPopularity);
+    final cost = (c.cost * costMult).round();
+    if (wallet == null || wallet.fanPoints < cost) {
       return PRResult(
           success: false,
-          message: 'Yetersiz bütçe. Gerekli: ${c.cost}₺, mevcut: ${wallet?.fanPoints ?? 0}₺');
+          message: 'Yetersiz bütçe. Gerekli: $cost₺, mevcut: ${wallet?.fanPoints ?? 0}₺');
     }
 
     // Maliyeti düş
     await (db.update(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .write(CurrencyWalletsCompanion(
-            fanPoints: Value(wallet.fanPoints - c.cost)));
+            fanPoints: Value(wallet.fanPoints - cost)));
+    if (cost > 0) {
+      await Ledger.record(db, careerId, 'pr', 'PR: ${c.name}', -cost);
+    }
 
     // Başarı mı, ters mi?
     final backfired = _rng.nextDouble() < c.backfireChance;
@@ -354,6 +401,8 @@ class PRManager {
             .write(CurrencyWalletsCompanion(
                 fanPoints: Value((w.fanPoints + e.money).clamp(0, 1 << 31))));
       }
+      await Ledger.record(db, careerId, 'pr',
+          e.money > 0 ? 'Reklam/PR geliri' : 'PR maliyeti', e.money);
     }
 
     final g = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))

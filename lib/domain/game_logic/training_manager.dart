@@ -2,6 +2,8 @@
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 import 'song_manager.dart';
+import 'group_manager.dart';
+import 'ledger.dart';
 
 /// Aylık eğitim motoru. game_clock.advanceMonth içinden çağrılır.
 /// - Tutulan her koçun maaşı bütçeden düşer (bütçe yetmezse koç işten ayrılır).
@@ -123,10 +125,12 @@ class TrainingManager {
       balance += streamIncome;
       report.broadcastIncome = streamIncome;
       report.isStreamIncome = true;
+      await Ledger.record(db, careerId, 'stream', 'Stream geliri', streamIncome);
     } else {
       final income = await _computeBroadcastIncome(careerId);
       balance += income;
       report.broadcastIncome = income;
+      await Ledger.record(db, careerId, 'broadcast', 'Yayın geliri', income);
     }
 
     // --- GELİR: aktif sponsorluk (her ay sabit, süre dolunca biter) ---
@@ -138,6 +142,8 @@ class TrainingManager {
     if (group != null && group.sponsorMonthsLeft > 0) {
       balance += group.sponsorIncome;
       report.sponsorIncome = group.sponsorIncome;
+      await Ledger.record(db, careerId, 'sponsor',
+          'Sponsor: ${group.sponsorName ?? "marka"}', group.sponsorIncome);
       final left = group.sponsorMonthsLeft - 1;
       await (db.update(db.groups)..where((g) => g.id.equals(group.id))).write(
         GroupsCompanion(
@@ -162,21 +168,34 @@ class TrainingManager {
         report.idolSalaryDebt = idolSalary - balance;
         balance = 0;
       }
+      if (report.idolSalaryPaid > 0) {
+        await Ledger.record(db, careerId, 'salary_idol', 'İdol maaşları',
+            -report.idolSalaryPaid);
+      }
     }
 
-    // --- GİDER: koç maaşları (ödeyemezsen koç ayrılır) ---
+    // --- GİDER: koç maaşları (prestij vergisiyle ölçeklenir) ---
+    final costMult = group == null
+        ? 1.0
+        : GroupManager.costMultiplierFor(
+            group.socialFollowers, group.totalPopularity);
     final hiredCoaches = await (db.select(db.coaches)
           ..where((c) => c.careerId.equals(careerId) & c.isHired.equals(true)))
         .get();
     for (final coach in hiredCoaches) {
-      if (balance < coach.monthlySalary) {
+      final salary = (coach.monthlySalary * costMult).round();
+      if (balance < salary) {
         await (db.update(db.coaches)..where((c) => c.id.equals(coach.id)))
             .write(const CoachesCompanion(isHired: Value(false)));
         report.quitCoaches.add(coach.name);
         continue;
       }
-      balance -= coach.monthlySalary;
-      report.totalSalaryPaid += coach.monthlySalary;
+      balance -= salary;
+      report.totalSalaryPaid += salary;
+    }
+    if (report.totalSalaryPaid > 0) {
+      await Ledger.record(db, careerId, 'salary_coach', 'Koç maaşları',
+          -report.totalSalaryPaid);
     }
 
     await (db.update(db.currencyWallets)
@@ -276,19 +295,71 @@ class TrainingManager {
 
   static const int vacationCost = 2000;
 
+  /// Tek bir üyeyle BİREBİR ilgilenme. type: 'chat' (sohbet), 'gift' (hediye),
+  /// 'rest' (kişisel mola). Parayla o üyenin moralini/sadakatini/yorgunluğunu
+  /// iyileştirir; maliyet prestijle ölçeklenir. (ok, message) döner.
+  Future<({bool ok, String message})> careForIdol(
+      int careerId, int idolId, String type) async {
+    final mult = await GroupManager(db).currentCostMultiplier(careerId);
+    final baseCost = switch (type) {
+      'gift' => 4000,
+      'rest' => 3000,
+      _ => 1500, // chat
+    };
+    final cost = (baseCost * mult).round();
+    final w = await (db.select(db.currencyWallets)
+          ..where((t) => t.careerId.equals(careerId)))
+        .getSingleOrNull();
+    if (w == null || w.fanPoints < cost) {
+      return (ok: false, message: 'Yetersiz bütçe (gerekli: $cost₺).');
+    }
+    final idol = await (db.select(db.playerIdols)
+          ..where((t) => t.id.equals(idolId)))
+        .getSingleOrNull();
+    if (idol == null) return (ok: false, message: 'Üye bulunamadı.');
+
+    await (db.update(db.currencyWallets)
+          ..where((t) => t.careerId.equals(careerId)))
+        .write(CurrencyWalletsCompanion(
+            fanPoints: Value((w.fanPoints - cost).clamp(0, 1 << 31))));
+
+    int moodAdd = 10, loyaltyAdd = 2, fatigueAdd = 0;
+    String label = 'Birebir sohbet';
+    if (type == 'gift') {
+      moodAdd = 20;
+      loyaltyAdd = 8;
+      label = 'Hediye';
+    } else if (type == 'rest') {
+      moodAdd = 8;
+      fatigueAdd = -35;
+      label = 'Kişisel mola';
+    }
+    await (db.update(db.playerIdols)..where((t) => t.id.equals(idolId)))
+        .write(PlayerIdolsCompanion(
+      mood: Value((idol.mood + moodAdd).clamp(0, 100)),
+      loyalty: Value((idol.loyalty + loyaltyAdd).clamp(0, 100)),
+      fatigue: Value((idol.fatigue + fatigueAdd).clamp(0, 100)),
+    ));
+    await Ledger.record(db, careerId, 'care', '$label (üye ilgisi)', -cost);
+    return (ok: true, message: '$label yapıldı! Üyenin morali yükseldi.');
+  }
+
   /// Tatil/Mola: parayla tüm aktif idollerin yorgunluğunu düşürür, moralini
   /// ve sadakatini toparlar. (ok, reason) döner.
   Future<({bool ok, String reason})> giveVacation(int careerId) async {
     final w = await (db.select(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .getSingleOrNull();
-    if (w == null || w.fanPoints < vacationCost) {
-      return (ok: false, reason: 'Yetersiz bütçe (gerekli: $vacationCost₺).');
+    final mult = await GroupManager(db).currentCostMultiplier(careerId);
+    final cost = (vacationCost * mult).round();
+    if (w == null || w.fanPoints < cost) {
+      return (ok: false, reason: 'Yetersiz bütçe (gerekli: $cost₺).');
     }
     await (db.update(db.currencyWallets)
           ..where((t) => t.careerId.equals(careerId)))
         .write(CurrencyWalletsCompanion(
-            fanPoints: Value(w.fanPoints - vacationCost)));
+            fanPoints: Value(w.fanPoints - cost)));
+    await Ledger.record(db, careerId, 'vacation', 'Tatil/mola', -cost);
 
     final idols = await (db.select(db.playerIdols)
           ..where((t) =>
@@ -340,9 +411,16 @@ class TrainingReport {
   bool victoryAvailable = false;
   // Yeni açılan başarımlar (başlıklar)
   List<String> newAchievements = [];
+  // Yeni açılan GENEL (kalıcı) başarımlar + ana hedef tamamlandı mı
+  List<String> newGlobalAchievements = [];
+  bool careerGoalReached = false;
   // Bu ay sponsordan gelen gelir
   int sponsorIncome = 0;
   // Ay sonu garip ödülü (varsa) ve gazete manşeti (varsa)
   String? monthlyAward;
   String? newspaperHeadline;
+  // Bu haftaki takipçi değişimi (+/-)
+  int followerDelta = 0;
+  // Morali 20'nin altına düşen üyeler (uyarı popup'ı)
+  List<String> lowMoraleWarnings = [];
 }

@@ -9,6 +9,83 @@ class SocialManager {
   final AppDatabase db;
   SocialManager(this.db);
 
+  Future<int> _absWeek(int careerId) async {
+    final c = await (db.select(db.playerCareers)
+          ..where((t) => t.id.equals(careerId)))
+        .getSingleOrNull();
+    if (c == null) return 0;
+    return (c.currentYear - 1) * 48 + (c.currentMonth - 1) * 4 + c.currentWeek;
+  }
+
+  Future<({String name, String? img})> _randomMember(int groupId) async {
+    final rows = await (db.select(db.groupMembers).join([
+      innerJoin(db.playerIdols,
+          db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+      innerJoin(db.generatedCharacters,
+          db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+    ])
+          ..where(db.groupMembers.groupId.equals(groupId) &
+              db.groupMembers.leaveMonth.isNull()))
+        .get();
+    if (rows.isEmpty) return (name: 'Üye', img: null);
+    final r = rows[Random().nextInt(rows.length)];
+    final ch = r.readTable(db.generatedCharacters);
+    return (name: ch.name, img: ch.imagePath);
+  }
+
+  Future<void> _insert(int careerId, int absWeek, String type, String name,
+      String text, String emoji) async {
+    await db.into(db.socialPosts).insert(SocialPostsCompanion.insert(
+          careerId: careerId,
+          absWeek: absWeek,
+          postType: type,
+          displayName: name,
+          handle: handleFor(name),
+          content: text,
+          avatarEmoji: emoji,
+        ));
+  }
+
+  /// Şarkı çıkınca: bir üye + bir hayran twiti atar. Bildirim için 1 başlık döner.
+  Future<String?> addSongBuzz(
+      int careerId, int groupId, String title, bool isHit, bool flop) async {
+    final g = await GroupManager(db).getActiveGroup(careerId);
+    if (g == null) return null;
+    final absWeek = await _absWeek(careerId);
+    final fan = g.fandomName ?? '${g.groupName} Fanları';
+    final m = await _randomMember(groupId);
+
+    final memberText = flop
+        ? '"$title" için emek verdik, herkesin beğenmesi şart değil 🤍 yine de buradayız'
+        : (isHit
+            ? '"$title" ÇIKTI ve aklım uçtu! 🎶🔥 sizi çok seviyorum, bu şarkı sizin için'
+            : 'Yeni şarkımız "$title" yayında 🎵 dinleyip ne düşündüğünüzü yazın!');
+    final fanText = flop
+        ? '"$title" bana hitap etmedi açıkçası ama grubuma güveniyorum 🤞'
+        : (isHit
+            ? '"$title" şarkısını 50 kere dinledim, BU NE BÖYLE 😭💜 #$fan'
+            : '"$title" çıkmış! Hadi herkes akışlara koşsun 🏃‍♀️🎶');
+
+    await _insert(careerId, absWeek, 'member', m.name, memberText, '🎤');
+    await _insert(careerId, absWeek, 'fan', fan, fanText, '💜');
+    return '${handleFor(m.name)}: $memberText';
+  }
+
+  /// Debüt duyurusu: grup adına resmi bir gönderi + hayran coşkusu.
+  Future<String?> addDebutBuzz(int careerId, int groupId) async {
+    final g = await GroupManager(db).getActiveGroup(careerId);
+    if (g == null) return null;
+    final absWeek = await _absWeek(careerId);
+    final fan = g.fandomName ?? '${g.groupName} Fanları';
+    await _insert(careerId, absWeek, 'member', g.groupName,
+        'BUGÜN RESMEN DEBÜT! 🎉 Bu yolculuk $fan ile başlıyor, hazır mısınız? 💫',
+        '🎤');
+    await _insert(careerId, absWeek, 'fan', fan,
+        '${g.groupName} DEBÜT YAPTI!! 😭🎉 yıllardır bu anı bekliyordum #${g.groupName}',
+        '💜');
+    return '🎉 ${g.groupName} resmen debüt yaptı! Sosyal medya çalkalanıyor.';
+  }
+
   static String handleFor(String name) =>
       '@${name.toLowerCase().replaceAll(' ', '_').replaceAll('ı', 'i').replaceAll('ş', 's').replaceAll('ç', 'c').replaceAll('ö', 'o').replaceAll('ü', 'u').replaceAll('ğ', 'g')}';
 
