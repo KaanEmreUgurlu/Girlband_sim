@@ -15,6 +15,7 @@ class AchievementManager {
     ('mega_hit', 'Mega Hit — #1 🚀'),
     ('first_album', 'İlk Albüm 💿'),
     ('hit_album', 'Hit Albüm 🏅'),
+    ('streams_1m', '1 Milyon Stream 🎧'),
     ('chart_domination', 'Listede 3 Hit Aynı Anda 📈'),
     ('followers_100k', '100K Takipçi'),
     ('followers_500k', '500K Takipçi 🌟'),
@@ -24,10 +25,25 @@ class AchievementManager {
     ('rich', '100.000₺ Kasa 💰'),
     ('rep_max', 'Efsane İtibar (90+) ✨'),
     ('full_squad', 'Tam Kadro (6) 👯'),
+    ('megastar', 'Megastar Düeti 🌟'),
   ];
 
   static String titleOf(String key) =>
       defs.firstWhere((d) => d.$1 == key, orElse: () => (key, key)).$2;
+
+  /// Belirli bir kariyer başarımını doğrudan açar (olay-tetiklemeli; koşulla değil).
+  Future<void> unlockOne(int careerId, String key, int absMonth) async {
+    final existing = (await getForCareer(careerId)).map((a) => a.achKey).toSet();
+    if (existing.contains(key)) return;
+    await db.into(db.achievements).insertOnConflictUpdate(
+          AchievementsCompanion.insert(
+            careerId: careerId,
+            achKey: key,
+            title: titleOf(key),
+            unlockedAbsMonth: absMonth,
+          ),
+        );
+  }
 
   Future<List<Achievement>> getForCareer(int careerId) {
     return (db.select(db.achievements)
@@ -67,6 +83,10 @@ class AchievementManager {
             ..where((t) => t.groupId.equals(group.id)))
           .get();
       if (songs.isNotEmpty) unlocked.add('first_song');
+      // Toplam stream 1M
+      final totalStreams =
+          songs.fold<int>(0, (s, x) => s + x.totalStreams);
+      if (totalStreams >= 1000000) unlocked.add('streams_1m');
       if (songs.any((s) => (s.peakChartPosition ?? 99) <= 10)) {
         unlocked.add('first_hit');
       }

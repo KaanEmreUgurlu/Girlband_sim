@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 import 'group_manager.dart';
 import 'global_achievement_manager.dart';
+import 'achievement_manager.dart';
 import 'ledger.dart';
 
 // ─── Etki paketi ──────────────────────────────────────────────────────────────
@@ -42,7 +43,7 @@ class EventEffect {
       final good = inverse ? v < 0 : v > 0;
       out.add((text: '$label $sign${moneyLike ? "$v₺" : "$v"}', good: good));
     }
-    add('Popülarite', popularity);
+    add('Erişim', popularity);
     add('Para', money, moneyLike: true);
     add('İtibar', reputation);
     add('Takipçi', followers);
@@ -198,14 +199,19 @@ class EventEngine {
     // Bağlam
     final ctx = await _buildContext(careerId, group, month);
 
-    // 1) Karar olayı. Öncelik: Rodez husumeti (6 ayda bir) → çatışma krizi → genel.
+    // 1) Karar olayı. Öncelik: Megastar düeti (2M) → Rodez → çatışma → genel.
     if (pendingCount == 0) {
-      final rodezMade =
-          await _maybeGenerateRodezFeud(careerId, group, month, isNewMonth);
-      final crisisMade = rodezMade
+      final megastarMade =
+          await _maybeGenerateMegastarDuet(careerId, group, month);
+      final rodezMade = megastarMade
+          ? false
+          : await _maybeGenerateRodezFeud(careerId, group, month, isNewMonth);
+      final crisisMade = (megastarMade || rodezMade)
           ? false
           : await _maybeGenerateConflictCrisis(careerId, group.id, month);
-      if (rodezMade) {
+      if (megastarMade) {
+        headlines.add('🌟 Megastar düet teklif etti!');
+      } else if (rodezMade) {
         headlines.add('⚔️ Rodez yine sahnede!');
       } else if (crisisMade) {
         headlines.add('🔥 Grup içi kriz patladı!');
@@ -272,9 +278,10 @@ class EventEngine {
       await _resolveBattle(ev, choiceIndex);
       return;
     }
-    // Rodez doruğunda barış seçimi (idx 1) → "Barış Elçisi" genel başarımı
-    if (ev.eventType == 'rodez_climax' && choiceIndex == 1) {
-      await GlobalAchievementManager(db).unlock('peacemaker');
+    // Megastar düet teklifini kabul (idx0) → düet şarkısı + başarım
+    if (ev.eventType == 'megastar_duet' && choiceIndex == 0) {
+      await _resolveMegastarDuet(ev);
+      return;
     }
     // Düete katıl (idx0) → diskografiye bir düet şarkısı eklenir
     if (ev.eventType == 'rival_collab' && choiceIndex == 0) {
@@ -403,14 +410,31 @@ class EventEngine {
     return true;
   }
 
+  /// Megastar düet teklifi: grup 2M takipçiye ulaşınca BİR KEZ çıkar.
+  Future<bool> _maybeGenerateMegastarDuet(
+      int careerId, Group group, int month) async {
+    if (group.socialFollowers < 1500000) return false;
+    // Daha önce teklif edildiyse tekrar çıkmasın
+    final existing = await (db.select(db.events)
+          ..where((t) =>
+              t.careerId.equals(careerId) &
+              t.eventType.equals('megastar_duet'))
+          ..limit(1))
+        .getSingleOrNull();
+    if (existing != null) return false;
+    await _insertEvent(careerId, group.id, _byKey['megastar_duet']!, month,
+        resolved: false);
+    return true;
+  }
+
   // ── RODEZ HUSUMETİ (baş düşman, 6 ayda bir kızışır) ──────────────────────────
 
-  /// Rodez ile tekrar eden husumet. İlk husumet grup ~4 aylıkken başlar, sonra
-  /// her ~6 ayda bir tetiklenir. rodezFeud her seferinde artar; 3'e ulaşınca
-  /// büyük skandal doruğu (rodez_climax) patlar ve sayaç sıfırlanır.
+  /// Rodez husumeti oyunda YALNIZCA 2 KEZ çıkar: 1.'de diss atar, 2.'de son
+  /// gönderme (görmezden gelinir) ve husumet biter. ~6 ay aralıkla.
   Future<bool> _maybeGenerateRodezFeud(
       int careerId, Group group, int month, bool isNewMonth) async {
     if (!isNewMonth) return false;
+    if (group.rodezFeud >= 2) return false; // en fazla 2 kez
     final career = await (db.select(db.playerCareers)
           ..where((t) => t.id.equals(careerId)))
         .getSingleOrNull();
@@ -425,13 +449,14 @@ class EventEngine {
     }
 
     final newFeud = group.rodezFeud + 1;
-    final climax = newFeud >= 3;
-    final tmpl = climax ? _byKey['rodez_climax']! : _byKey['rodez_diss']!;
+    // 1. çıkış: diss; 2. çıkış: son gönderme (kapanış)
+    final tmpl =
+        newFeud >= 2 ? _byKey['rodez_final']! : _byKey['rodez_diss']!;
 
     await _insertEvent(careerId, group.id, tmpl, month, resolved: false);
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
       GroupsCompanion(
-        rodezFeud: Value(climax ? 0 : newFeud),
+        rodezFeud: Value(newFeud),
         lastRodezMonth: Value(absMonth),
       ),
     );
@@ -730,7 +755,7 @@ class EventEngine {
         'Risk aldılar ve kazandılar, efsane bir dönüş!',
       ]);
       outcome =
-          'Risk tuttu! Eleştirmenler bayıldı, konsept viral oldu. İtibar +8, takipçi +35K, popülarite +90K.';
+          'Risk tuttu! Eleştirmenler bayıldı, konsept viral oldu. İtibar +8, takipçi +35K, erişim +90K.';
     } else {
       // FLOP: maliyet + tepki
       await _applyEffect(
@@ -816,7 +841,7 @@ class EventEngine {
         resolved: const Value(true),
         resolutionChoice: const Value('Solo projeye izin ver'),
         resolutionOutcome: Value(
-            '$name solo sahneye çıktı! Büyük gündem oldu — popülarite +45K, skandal yükseldi, fandom ikiye bölündü, grup içi kıskançlık arttı.'),
+            '$name solo sahneye çıktı! Büyük gündem oldu — erişim +45K, skandal yükseldi, fandom ikiye bölündü, grup içi kıskançlık arttı.'),
       ),
     );
   }
@@ -856,22 +881,36 @@ class EventEngine {
     'İki Kalp', 'Karşı Karşıya', 'Gece & Gündüz', 'Aynı Sahne',
     'Birlikte', 'Yankı', 'Köprü', 'Ortak Yol',
   ];
+  // Düet/feat sanatçıları (RAKİP DEĞİL — Manifesto kullanılmaz)
+  static const List<String> _featArtists = [
+    'Aslı Moon', 'Deniz Volkan', 'Lavin', 'Mavi', 'Eko & Çınar',
+    'Selin Aru', 'Kuzey', 'Roya', 'Bahar Işık', 'Tilda',
+  ];
 
   /// Düete katılınca: diskografiye bir düet single'ı eklenir (iyi kalite,
   /// listeye üst sıradan girer) + birleşik fan kitlesi etkisi.
+  Future<int> _absMonthOf(int careerId) async {
+    final c = await (db.select(db.playerCareers)
+          ..where((t) => t.id.equals(careerId)))
+        .getSingleOrNull();
+    if (c == null) return 1;
+    return (c.currentYear - 1) * 12 + c.currentMonth;
+  }
+
   Future<void> _resolveDuet(Event ev) async {
     final gid = ev.groupId;
     if (gid != null) {
-      final rival = await GroupManager(db).rivalStatusAt(0);
+      final absMonth = await _absMonthOf(ev.careerId);
+      final feat = _featArtists[_rng.nextInt(_featArtists.length)];
       final title =
-          '${_duetTitles[_rng.nextInt(_duetTitles.length)]} (feat. ${rival.name})';
+          '${_duetTitles[_rng.nextInt(_duetTitles.length)]} (feat. $feat)';
       final quality = 70 + _rng.nextInt(16); // 70-85 (düet = güçlü çıkış)
       final startPos = (101 - quality).clamp(1, 30);
       await db.into(db.songs).insert(SongsCompanion.insert(
             groupId: gid,
             title: title,
             genre: const Value('Düet'),
-            releaseMonth: ev.monthOccurred,
+            releaseMonth: absMonth,
             qualityScore: Value(quality),
             currentChartPosition: Value(startPos),
             peakChartPosition: Value(startPos),
@@ -886,6 +925,47 @@ class EventEngine {
         resolutionChoice: Value('Düete katıl'),
         resolutionOutcome: Value(
             'İki fan kitlesi birleşti, büyük çıkış oldu! Düet single\'ı diskografinize eklendi.'),
+      ),
+    );
+  }
+
+  static const List<String> _megastars = [
+    'Aria Yıldız', 'Kenan Soylu', 'Lara Deniz', 'Efe Kaan', 'Sıla Nur',
+  ];
+
+  /// Megastar düetini kabul: çok güçlü bir düet single'ı + büyük çıkış +
+  /// "Megastar Düeti" genel başarımı.
+  Future<void> _resolveMegastarDuet(Event ev) async {
+    final gid = ev.groupId;
+    if (gid != null) {
+      final absMonth = await _absMonthOf(ev.careerId);
+      final star = _megastars[_rng.nextInt(_megastars.length)];
+      final title =
+          '${_duetTitles[_rng.nextInt(_duetTitles.length)]} (feat. $star)';
+      final quality = 88 + _rng.nextInt(10); // 88-97 (megastar = dev çıkış)
+      final startPos = (101 - quality).clamp(1, 5);
+      await db.into(db.songs).insert(SongsCompanion.insert(
+            groupId: gid,
+            title: title,
+            genre: const Value('Düet'),
+            releaseMonth: absMonth,
+            qualityScore: Value(quality),
+            currentChartPosition: Value(startPos),
+            peakChartPosition: Value(startPos),
+            lyricProfile: const Value('Düet'),
+          ));
+    }
+    await _applyEffect(ev.careerId, gid,
+        const EventEffect(popularity: 400000, followers: 150000, reputation: 8));
+    await GlobalAchievementManager(db).unlock('megastar_duet');
+    await AchievementManager(db)
+        .unlockOne(ev.careerId, 'megastar', ev.monthOccurred);
+    await (db.update(db.events)..where((t) => t.id.equals(ev.id))).write(
+      const EventsCompanion(
+        resolved: Value(true),
+        resolutionChoice: Value('Kabul et'),
+        resolutionOutcome: Value(
+            'Megastar düeti bomba gibi patladı! Şarkı diskografinize girdi, takipçi ve erişim uçtu.'),
       ),
     );
   }
@@ -929,7 +1009,7 @@ class EventEngine {
             reason: '$name morali tükendiği için gruptan ayrıldı.');
         outcome = res.disbanded
             ? '$name ayrıldı ve kadro yetersiz kaldı — grup dağıldı!'
-            : '$name grubu terk etti. Fanlar üzgün, takipçi/popülarite düştü.';
+            : '$name grubu terk etti. Fanlar üzgün, takipçi/erişim düştü.';
       } else {
         outcome = '$name ayrıldı.';
       }
@@ -1427,7 +1507,7 @@ class EventEngine {
     }
     if (g.totalPopularity > 0) {
       return ('📰 Haftalık bülten: "${g.groupName} istikrarlı"',
-          'Grup adımlarını sağlam atıyor. Popülarite: ${_fmt(g.totalPopularity)}, takipçi: ${_fmt(g.socialFollowers)}');
+          'Grup adımlarını sağlam atıyor. Erişim: ${_fmt(g.totalPopularity)}, takipçi: ${_fmt(g.socialFollowers)}');
     }
     return ('📰 "${g.groupName} sahneye hazırlanıyor"',
         'Yeni grup için ilk sinyaller geliyor.');
@@ -1918,23 +1998,30 @@ class EventEngine {
       ],
     ),
     EventTemplate(
-      key: 'rodez_climax',
+      key: 'rodez_final',
       category: 'rival',
-      title: '💥 Rodez İle Savaş Doruğa Çıktı!',
+      title: '🎤 Rodez Son Bir Gönderme Yaptı',
       description:
-          'Aylardır süren Rodez husumeti patlama noktasında. Rodez bu kez canlı yayında grubuna ağır hakaretler etti ve tüm magazin bu kavgayı konuşuyor. Bu, ilişkinin dönüm noktası — vereceğin tepki her şeyi belirleyecek.',
+          'Rodez bir kez daha grubuna laf attı ama bu sefer pek ses getirmedi. Artık kimse bu husumeti ciddiye almıyor — görmezden gelmek en olgun yol.',
       choices: [
-        EventChoice('Sahnede ezici bir diss yayınla',
-            'Grup tarihinin en sert cevap parçasını çıkardınız! Ülke gündemine oturdunuz; fanlar çıldırdı ama olay devasa bir skandala döndü.',
-            EventEffect(
-                followers: 80000, popularity: 220000, scandalHeat: 30, reputation: -6)),
-        EventChoice('Barış elini uzat',
-            'Açık bir mesajla husumeti bitirmeyi teklif ettin. Kamuoyu olgunluğunu takdir etti; itibarın yükseldi, gerilim düştü.',
-            EventEffect(
-                reputation: 12, scandalHeat: -20, followers: 15000, popularity: 30000)),
-        EventChoice('Sessiz kal ve yükselişe odaklan',
-            'Tartışmaya hiç girmedin. Bazı fanlar hayal kırıklığına uğradı ama fırtına yavaşça dindi.',
-            EventEffect(scandalHeat: -8, followers: -8000)),
+        EventChoice('Görmezden gel, kapat',
+            'Hiç oralı olmadın. Rodez husumeti böylece sönüp gitti; sen yükselişine odaklandın.',
+            EventEffect(reputation: 3, scandalHeat: -5)),
+      ],
+    ),
+    EventTemplate(
+      key: 'megastar_duet',
+      category: 'pr',
+      title: '🌟 Megastar Düet Teklif Etti!',
+      description:
+          'Ülkenin en büyük yıldızı grubunuzla bir düet yapmak istiyor! Bu, kariyerinizi bambaşka bir yere taşıyabilir. Teklifi kabul ediyor musun?',
+      choices: [
+        EventChoice('Kabul et — düete çık',
+            'Megastarla düet bomba gibi patladı! Diskografinize girdi, takipçi ve erişim uçtu.',
+            EventEffect()), // özel: _resolveMegastarDuet
+        EventChoice('Reddet, bağımsız kal',
+            'Teklifi nazikçe geri çevirdin. Sürpriz bir saygı kazandınız ama büyük bir fırsat kaçtı.',
+            EventEffect(reputation: 4, followers: -5000)),
       ],
     ),
     EventTemplate(

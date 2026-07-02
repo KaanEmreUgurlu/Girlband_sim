@@ -9,7 +9,14 @@
       "Bash(mkdir -p /tmp/gbchars)",
       "Bash(unzip -o \"Girlband karakterler.zip\" -d /tmp/gbchars)",
       "Read(//tmp/**)",
-      "Bash(cd \"C:/FlutterProjects/GirlbandSim/girlband_sim\" && mkdir -p assets/idols && cp /tmp/gbchars/\"Girlband karakterler\"/*.png assets/idols/ && ls assets/idols | sort -n | head -5 && echo \"...\" && ls assets/idols | wc -l && echo \"files copied\")"
+      "Bash(cd \"C:/FlutterProjects/GirlbandSim/girlband_sim\" && mkdir -p assets/idols && cp /tmp/gbchars/\"Girlband karakterler\"/*.png assets/idols/ && ls assets/idols | sort -n | head -5 && echo \"...\" && ls assets/idols | wc -l && echo \"files copied\")",
+      "Bash(grep -n \"_duetTitles\\\\|_resolveDuet\\\\|feat. \\\\${rival\" lib/domain/game_logic/event_engine.dart)",
+      "Bash(flutter pub *)",
+      "Bash(grep -n 'Text\\('\\\\''$wallet ₺'\\\\''' lib/main.dart)",
+      "PowerShell(flutter analyze --no-fatal-infos 2>&1)",
+      "PowerShell(flutter build apk --debug 2>&1)",
+      "PowerShell(flutter build apk --release 2>&1)",
+      "PowerShell($f = \"build\\\\app\\\\outputs\\\\flutter-apk\\\\app-release.apk\"; $i = Get-Item $f; \"Dosya: $\\($i.FullName\\)\"; \"Boyut: {0:N1} MB\" -f \\($i.Length/1MB\\); \"Tarih: $\\($i.LastWriteTime\\)\")"
     ]
   }
 }

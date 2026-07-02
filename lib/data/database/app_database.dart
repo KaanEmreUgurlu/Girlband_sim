@@ -93,7 +93,7 @@ LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dbFolder = await getApplicationDocumentsDirectory();
     // Şema değişti (cohortMonth eklendi) → temiz başlasın diye dosya adı v4.
-    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v20.sqlite'));
+    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v21.sqlite'));
     return NativeDatabase.createInBackground(file);
   });
 }

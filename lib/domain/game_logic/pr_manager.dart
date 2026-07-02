@@ -127,7 +127,7 @@ class PRManager {
     PRCampaign(
       key: 'comeback_teaser',
       name: 'İmaj Tazeleme (Teaser)',
-      description: 'Yeni konsept fragmanı yayınla. Heyecan ve popülarite yarat.',
+      description: 'Yeni konsept fragmanı yayınla. Heyecan ve erişim yarat.',
       cost: 1500,
       icon: Icons.auto_awesome,
       color: Colors.orange,

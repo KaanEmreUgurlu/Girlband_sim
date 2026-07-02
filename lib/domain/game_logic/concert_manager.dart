@@ -165,13 +165,13 @@ class ConcertManager {
     final dispMonth = ((month - 1) % 12) + 1;
     await _logEvent(careerId, group.id, dispMonth, 'concert',
         '${sz.label} Verildi! ${sz.emoji}',
-        'Hasılat $gross₺ - Gider $prodCost₺ = Net $netStr. Popülarite +${_fmt(popGain)}');
+        'Hasılat $gross₺ - Gider $prodCost₺ = Net $netStr. Erişim +${_fmt(popGain)}');
 
     return ConcertResult(
         success: true,
         income: net,
         message: net >= 0
-            ? '${sz.label} başarılı! Net +$net₺ (hasılat $gross₺ - gider $prodCost₺) • Popülarite +${_fmt(popGain)}'
+            ? '${sz.label} başarılı! Net +$net₺ (hasılat $gross₺ - gider $prodCost₺) • Erişim +${_fmt(popGain)}'
             : '${sz.label} ZARAR etti! Net $net₺ (hasılat $gross₺ < gider $prodCost₺). İtibar/skandal gelirini düşürdü.');
   }
 
@@ -291,13 +291,13 @@ class ConcertManager {
     final dispMonth = ((month - 1) % 12) + 1;
     await _logEvent(careerId, group.id, dispMonth, 'tour',
         '${tp.label} Tamamlandı! ${tp.emoji}',
-        '${tp.cities} şehir gezdiniz. Hasılat $gross₺ - Gider $prodCost₺ = Net $netStr. Popülarite +${_fmt(popGain)}.');
+        '${tp.cities} şehir gezdiniz. Hasılat $gross₺ - Gider $prodCost₺ = Net $netStr. Erişim +${_fmt(popGain)}.');
 
     return ConcertResult(
         success: true,
         income: net,
         message: net >= 0
-            ? '${tp.label} (${tp.cities} şehir) muhteşemdi! Net +$net₺ • Popülarite +${_fmt(popGain)}'
+            ? '${tp.label} (${tp.cities} şehir) muhteşemdi! Net +$net₺ • Erişim +${_fmt(popGain)}'
             : '${tp.label} ZARAR etti! Net $net₺ (hasılat $gross₺ < gider $prodCost₺).');
   }
 

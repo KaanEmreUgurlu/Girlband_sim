@@ -14,7 +14,7 @@ class GlobalAchievementManager {
     ('completionist', 'Koleksiyoncu 🏅',
         'Bir kariyerde TÜM kariyer başarımlarını aç (ana hedef).'),
     ('manifesto_slayer', 'Manifesto Avcısı ⚔️',
-        'Popülaritede Manifesto\'yu geç.'),
+        'Erişimde Manifesto\'yu geç.'),
     ('flawless', 'Kusursuz Kariyer 💎',
         'Hiç üye kaybetmeden bir kariyeri zirvede tamamla.'),
     ('dynasty', 'Hanedan 👑', '3 kariyer tamamla.'),
@@ -23,8 +23,16 @@ class GlobalAchievementManager {
     ('chart_emperor', 'Liste İmparatoru 📈',
         'Aynı anda 5 hit şarkın listede olsun.'),
     ('beloved', 'Tapılan Grup 💜', 'Fandom sadakatini 100 yap.'),
-    ('peacemaker', 'Barış Elçisi 🤝',
-        'Rodez husumetini barışla sonlandır.'),
+    ('megastar_duet', 'Megastar Düeti 🌟',
+        'Ülkenin megastarının düet teklifini kabul et (2M takipçi).'),
+    ('finish_easy', 'Kolay Modu Bitir 🟢',
+        'Kolay modda bir kariyerde tüm başarımları aç.'),
+    ('finish_medium', 'Orta Modu Bitir 🟡',
+        'Orta modda bir kariyerde tüm başarımları aç.'),
+    ('finish_hard', 'Zor Modu Bitir 🔴',
+        'Zor modda bir kariyerde tüm başarımları aç.'),
+    ('finish_all_modes', 'Tüm Modlar Fatihi 🏆',
+        'Kolay, orta ve zor modların üçünü de bitir.'),
   ];
 
   static String titleOf(String key) =>
@@ -113,6 +121,19 @@ class GlobalAchievementManager {
         await AchievementManager(db).getForCareer(careerId);
     if (careerAch.length >= AchievementManager.defs.length) {
       await tryUnlock('completionist');
+
+      // Zorluk moduna göre "modu bitir" başarımı + üçü tamamsa "tüm modlar"
+      final career = await (db.select(db.playerCareers)
+            ..where((t) => t.id.equals(careerId)))
+          .getSingleOrNull();
+      final diff = career?.difficulty ?? 'medium';
+      await tryUnlock('finish_$diff');
+      final now = await unlockedKeys();
+      if (now.contains('finish_easy') &&
+          now.contains('finish_medium') &&
+          now.contains('finish_hard')) {
+        await tryUnlock('finish_all_modes');
+      }
     }
 
     return out;

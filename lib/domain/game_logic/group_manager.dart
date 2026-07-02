@@ -106,11 +106,11 @@ class GroupManager {
     return groupId;
   }
 
-  /// Eleme: stajyeri grup adaylığından çıkarır ama YEDEK olarak tutar (silinmez).
-  /// Grup kurulduktan sonra biri ayrılırsa bu yedeklerden takviye yapılabilir.
+  /// Eleme: stajyeri tamamen kadrodan ÇIKARIR (gider, yedek olmaz). Yalnızca
+  /// nihai 10→6 seçiminde seçilmeyen 4 kişi 'reserve' (yedek) olur.
   Future<void> eliminateIdol(int idolId) async {
     await (db.update(db.playerIdols)..where((t) => t.id.equals(idolId)))
-        .write(const PlayerIdolsCompanion(status: Value('reserve')));
+        .write(const PlayerIdolsCompanion(status: Value('released')));
   }
 
   // ---------------- İSTATİSTİK YARDIMCILARI ----------------
@@ -505,7 +505,7 @@ class GroupManager {
           category: const Value('social'),
           title: 'Fanlar Ayağa Kalktı! 💔',
           description: Value(
-              '$name\'in ayrılığına hayranlar büyük tepki gösterdi. Takipçi -${_fmtK(followerLoss)}, popülarite -${_fmtK(popLoss)}. Sosyal medya karıştı.'),
+              '$name\'in ayrılığına hayranlar büyük tepki gösterdi. Takipçi -${_fmtK(followerLoss)}, erişim -${_fmtK(popLoss)}. Sosyal medya karıştı.'),
           monthOccurred: month,
           impactValue: Value(-followerLoss),
           resolved: const Value(true),
@@ -626,6 +626,7 @@ class GroupManager {
 
   /// Ay sonu garip ödülü (~%35). Duruma göre uygun ödülü seçer, 'award'
   /// kategorili olay olarak kaydeder ve başlığını döner (Başarımlar&Ödüller).
+  // month = MUTLAK ay ((yıl-1)*12+ay) — ödül gösteriminde yıl çıksın diye.
   Future<String?> maybeMonthlyAward(int careerId, int month) async {
     final g = await getActiveGroup(careerId);
     if (g == null) return null;
@@ -651,7 +652,7 @@ class GroupManager {
           eventType: 'monthly_award',
           category: const Value('award'),
           title: title,
-          description: Value('$month. ay ödülü: $title'),
+          description: Value('Ödül kazanıldı: $title'),
           monthOccurred: month,
           resolved: const Value(true),
         ));
@@ -940,8 +941,9 @@ class GroupManager {
           category: const Value('award'),
           title: '🏆 YILIN GRUBU: ${g.groupName}!',
           description: const Value(
-              'Tebrikler! Grubun yılın en iyisi seçildi. Popülarite +300K, takipçi +50K, itibar +10.'),
-          monthOccurred: month,
+              'Tebrikler! Grubun yılın en iyisi seçildi. Erişim +300K, takipçi +50K, itibar +10.'),
+          // Mutlak ay (yıl gösterimi için)
+          monthOccurred: (year - 1) * 12 + month,
           impactValue: const Value(300000),
           resolved: const Value(true),
         ));

@@ -1162,6 +1162,14 @@ class $PlayerCareersTable extends PlayerCareers
   late final GeneratedColumn<String> legacyBonusApplied =
       GeneratedColumn<String>('legacy_bonus_applied', aliasedName, true,
           type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _difficultyMeta =
+      const VerificationMeta('difficulty');
+  @override
+  late final GeneratedColumn<String> difficulty = GeneratedColumn<String>(
+      'difficulty', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('medium'));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -1175,7 +1183,8 @@ class $PlayerCareersTable extends PlayerCareers
         status,
         finalScore,
         awardsWon,
-        legacyBonusApplied
+        legacyBonusApplied,
+        difficulty
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1252,6 +1261,12 @@ class $PlayerCareersTable extends PlayerCareers
           legacyBonusApplied.isAcceptableOrUnknown(
               data['legacy_bonus_applied']!, _legacyBonusAppliedMeta));
     }
+    if (data.containsKey('difficulty')) {
+      context.handle(
+          _difficultyMeta,
+          difficulty.isAcceptableOrUnknown(
+              data['difficulty']!, _difficultyMeta));
+    }
     return context;
   }
 
@@ -1285,6 +1300,8 @@ class $PlayerCareersTable extends PlayerCareers
           .read(DriftSqlType.int, data['${effectivePrefix}awards_won'])!,
       legacyBonusApplied: attachedDatabase.typeMapping.read(
           DriftSqlType.string, data['${effectivePrefix}legacy_bonus_applied']),
+      difficulty: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}difficulty'])!,
     );
   }
 
@@ -1307,6 +1324,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
   final int? finalScore;
   final int awardsWon;
   final String? legacyBonusApplied;
+  final String difficulty;
   const PlayerCareer(
       {required this.id,
       required this.careerNumber,
@@ -1319,7 +1337,8 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       required this.status,
       this.finalScore,
       required this.awardsWon,
-      this.legacyBonusApplied});
+      this.legacyBonusApplied,
+      required this.difficulty});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -1339,6 +1358,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
     if (!nullToAbsent || legacyBonusApplied != null) {
       map['legacy_bonus_applied'] = Variable<String>(legacyBonusApplied);
     }
+    map['difficulty'] = Variable<String>(difficulty);
     return map;
   }
 
@@ -1360,6 +1380,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       legacyBonusApplied: legacyBonusApplied == null && nullToAbsent
           ? const Value.absent()
           : Value(legacyBonusApplied),
+      difficulty: Value(difficulty),
     );
   }
 
@@ -1380,6 +1401,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       awardsWon: serializer.fromJson<int>(json['awardsWon']),
       legacyBonusApplied:
           serializer.fromJson<String?>(json['legacyBonusApplied']),
+      difficulty: serializer.fromJson<String>(json['difficulty']),
     );
   }
   @override
@@ -1398,6 +1420,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       'finalScore': serializer.toJson<int?>(finalScore),
       'awardsWon': serializer.toJson<int>(awardsWon),
       'legacyBonusApplied': serializer.toJson<String?>(legacyBonusApplied),
+      'difficulty': serializer.toJson<String>(difficulty),
     };
   }
 
@@ -1413,7 +1436,8 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
           String? status,
           Value<int?> finalScore = const Value.absent(),
           int? awardsWon,
-          Value<String?> legacyBonusApplied = const Value.absent()}) =>
+          Value<String?> legacyBonusApplied = const Value.absent(),
+          String? difficulty}) =>
       PlayerCareer(
         id: id ?? this.id,
         careerNumber: careerNumber ?? this.careerNumber,
@@ -1429,6 +1453,7 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
         legacyBonusApplied: legacyBonusApplied.present
             ? legacyBonusApplied.value
             : this.legacyBonusApplied,
+        difficulty: difficulty ?? this.difficulty,
       );
   PlayerCareer copyWithCompanion(PlayerCareersCompanion data) {
     return PlayerCareer(
@@ -1454,6 +1479,8 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       legacyBonusApplied: data.legacyBonusApplied.present
           ? data.legacyBonusApplied.value
           : this.legacyBonusApplied,
+      difficulty:
+          data.difficulty.present ? data.difficulty.value : this.difficulty,
     );
   }
 
@@ -1471,7 +1498,8 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
           ..write('status: $status, ')
           ..write('finalScore: $finalScore, ')
           ..write('awardsWon: $awardsWon, ')
-          ..write('legacyBonusApplied: $legacyBonusApplied')
+          ..write('legacyBonusApplied: $legacyBonusApplied, ')
+          ..write('difficulty: $difficulty')
           ..write(')'))
         .toString();
   }
@@ -1489,7 +1517,8 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
       status,
       finalScore,
       awardsWon,
-      legacyBonusApplied);
+      legacyBonusApplied,
+      difficulty);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1505,7 +1534,8 @@ class PlayerCareer extends DataClass implements Insertable<PlayerCareer> {
           other.status == this.status &&
           other.finalScore == this.finalScore &&
           other.awardsWon == this.awardsWon &&
-          other.legacyBonusApplied == this.legacyBonusApplied);
+          other.legacyBonusApplied == this.legacyBonusApplied &&
+          other.difficulty == this.difficulty);
 }
 
 class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
@@ -1521,6 +1551,7 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
   final Value<int?> finalScore;
   final Value<int> awardsWon;
   final Value<String?> legacyBonusApplied;
+  final Value<String> difficulty;
   const PlayerCareersCompanion({
     this.id = const Value.absent(),
     this.careerNumber = const Value.absent(),
@@ -1534,6 +1565,7 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
     this.finalScore = const Value.absent(),
     this.awardsWon = const Value.absent(),
     this.legacyBonusApplied = const Value.absent(),
+    this.difficulty = const Value.absent(),
   });
   PlayerCareersCompanion.insert({
     this.id = const Value.absent(),
@@ -1548,6 +1580,7 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
     this.finalScore = const Value.absent(),
     this.awardsWon = const Value.absent(),
     this.legacyBonusApplied = const Value.absent(),
+    this.difficulty = const Value.absent(),
   })  : careerNumber = Value(careerNumber),
         startedAt = Value(startedAt);
   static Insertable<PlayerCareer> custom({
@@ -1563,6 +1596,7 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
     Expression<int>? finalScore,
     Expression<int>? awardsWon,
     Expression<String>? legacyBonusApplied,
+    Expression<String>? difficulty,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1578,6 +1612,7 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
       if (awardsWon != null) 'awards_won': awardsWon,
       if (legacyBonusApplied != null)
         'legacy_bonus_applied': legacyBonusApplied,
+      if (difficulty != null) 'difficulty': difficulty,
     });
   }
 
@@ -1593,7 +1628,8 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
       Value<String>? status,
       Value<int?>? finalScore,
       Value<int>? awardsWon,
-      Value<String?>? legacyBonusApplied}) {
+      Value<String?>? legacyBonusApplied,
+      Value<String>? difficulty}) {
     return PlayerCareersCompanion(
       id: id ?? this.id,
       careerNumber: careerNumber ?? this.careerNumber,
@@ -1607,6 +1643,7 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
       finalScore: finalScore ?? this.finalScore,
       awardsWon: awardsWon ?? this.awardsWon,
       legacyBonusApplied: legacyBonusApplied ?? this.legacyBonusApplied,
+      difficulty: difficulty ?? this.difficulty,
     );
   }
 
@@ -1649,6 +1686,9 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
     if (legacyBonusApplied.present) {
       map['legacy_bonus_applied'] = Variable<String>(legacyBonusApplied.value);
     }
+    if (difficulty.present) {
+      map['difficulty'] = Variable<String>(difficulty.value);
+    }
     return map;
   }
 
@@ -1666,7 +1706,8 @@ class PlayerCareersCompanion extends UpdateCompanion<PlayerCareer> {
           ..write('status: $status, ')
           ..write('finalScore: $finalScore, ')
           ..write('awardsWon: $awardsWon, ')
-          ..write('legacyBonusApplied: $legacyBonusApplied')
+          ..write('legacyBonusApplied: $legacyBonusApplied, ')
+          ..write('difficulty: $difficulty')
           ..write(')'))
         .toString();
   }
@@ -12679,6 +12720,7 @@ typedef $$PlayerCareersTableCreateCompanionBuilder = PlayerCareersCompanion
   Value<int?> finalScore,
   Value<int> awardsWon,
   Value<String?> legacyBonusApplied,
+  Value<String> difficulty,
 });
 typedef $$PlayerCareersTableUpdateCompanionBuilder = PlayerCareersCompanion
     Function({
@@ -12694,6 +12736,7 @@ typedef $$PlayerCareersTableUpdateCompanionBuilder = PlayerCareersCompanion
   Value<int?> finalScore,
   Value<int> awardsWon,
   Value<String?> legacyBonusApplied,
+  Value<String> difficulty,
 });
 
 final class $$PlayerCareersTableReferences
@@ -12908,6 +12951,9 @@ class $$PlayerCareersTableFilterComposer
   ColumnFilters<String> get legacyBonusApplied => $composableBuilder(
       column: $table.legacyBonusApplied,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get difficulty => $composableBuilder(
+      column: $table.difficulty, builder: (column) => ColumnFilters(column));
 
   Expression<bool> generatedCharactersRefs(
       Expression<bool> Function($$GeneratedCharactersTableFilterComposer f) f) {
@@ -13188,6 +13234,9 @@ class $$PlayerCareersTableOrderingComposer
   ColumnOrderings<String> get legacyBonusApplied => $composableBuilder(
       column: $table.legacyBonusApplied,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get difficulty => $composableBuilder(
+      column: $table.difficulty, builder: (column) => ColumnOrderings(column));
 }
 
 class $$PlayerCareersTableAnnotationComposer
@@ -13234,6 +13283,9 @@ class $$PlayerCareersTableAnnotationComposer
 
   GeneratedColumn<String> get legacyBonusApplied => $composableBuilder(
       column: $table.legacyBonusApplied, builder: (column) => column);
+
+  GeneratedColumn<String> get difficulty => $composableBuilder(
+      column: $table.difficulty, builder: (column) => column);
 
   Expression<T> generatedCharactersRefs<T extends Object>(
       Expression<T> Function($$GeneratedCharactersTableAnnotationComposer a)
@@ -13515,6 +13567,7 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
             Value<int?> finalScore = const Value.absent(),
             Value<int> awardsWon = const Value.absent(),
             Value<String?> legacyBonusApplied = const Value.absent(),
+            Value<String> difficulty = const Value.absent(),
           }) =>
               PlayerCareersCompanion(
             id: id,
@@ -13529,6 +13582,7 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
             finalScore: finalScore,
             awardsWon: awardsWon,
             legacyBonusApplied: legacyBonusApplied,
+            difficulty: difficulty,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -13543,6 +13597,7 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
             Value<int?> finalScore = const Value.absent(),
             Value<int> awardsWon = const Value.absent(),
             Value<String?> legacyBonusApplied = const Value.absent(),
+            Value<String> difficulty = const Value.absent(),
           }) =>
               PlayerCareersCompanion.insert(
             id: id,
@@ -13557,6 +13612,7 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
             finalScore: finalScore,
             awardsWon: awardsWon,
             legacyBonusApplied: legacyBonusApplied,
+            difficulty: difficulty,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (

@@ -295,6 +295,76 @@ class TrainingManager {
 
   static const int vacationCost = 2000;
 
+  /// HAFTALIK PROGRAM: her üyenin o haftaki aktivitesini uygular.
+  /// activities: idolId → 'practice'|'rest'|'variety'|'fan' (varsayılan practice).
+  /// Bireysel etkiler üyeye, grup etkileri (takipçi/pop/fandom) gruba işlenir.
+  Future<void> applyWeeklyActivities(
+      int careerId, Map<int, String> activities) async {
+    final group = await GroupManager(db).getActiveGroup(careerId);
+    if (group == null) return;
+    final members = await (db.select(db.groupMembers)
+          ..where((t) =>
+              t.groupId.equals(group.id) & t.leaveMonth.isNull()))
+        .get();
+
+    int addFollowers = 0, addPop = 0, addFandom = 0;
+    for (final m in members) {
+      final idol = await (db.select(db.playerIdols)
+            ..where((t) => t.id.equals(m.idolId)))
+          .getSingleOrNull();
+      if (idol == null) continue;
+      final act = activities[m.idolId] ?? 'practice';
+      var vb = idol.vocalBonus,
+          db_ = idol.danceBonus,
+          rb = idol.rapBonus,
+          mood = idol.mood,
+          fat = idol.fatigue,
+          pop = idol.popularityBonus;
+      switch (act) {
+        case 'rest':
+          fat = (fat - 25).clamp(0, 100);
+          mood = (mood + 12).clamp(0, 100);
+          break;
+        case 'variety':
+          pop += 3;
+          mood = (mood + 3).clamp(0, 100);
+          fat = (fat + 8).clamp(0, 100);
+          addFollowers += 6000;
+          addPop += 15000;
+          break;
+        case 'fan':
+          mood = (mood + 7).clamp(0, 100);
+          fat = (fat + 6).clamp(0, 100);
+          addFollowers += 3000;
+          addFandom += 3;
+          break;
+        default: // practice
+          vb += 2;
+          db_ += 2;
+          rb += 2;
+          fat = (fat + 11).clamp(0, 100);
+      }
+      await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
+          .write(PlayerIdolsCompanion(
+        vocalBonus: Value(vb),
+        danceBonus: Value(db_),
+        rapBonus: Value(rb),
+        mood: Value(mood),
+        fatigue: Value(fat),
+        popularityBonus: Value(pop),
+      ));
+    }
+    if (addFollowers != 0 || addPop != 0 || addFandom != 0) {
+      await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
+        GroupsCompanion(
+          socialFollowers: Value(group.socialFollowers + addFollowers),
+          totalPopularity: Value(group.totalPopularity + addPop),
+          fandomLoyalty: Value((group.fandomLoyalty + addFandom).clamp(0, 100)),
+        ),
+      );
+    }
+  }
+
   /// Tek bir üyeyle BİREBİR ilgilenme. type: 'chat' (sohbet), 'gift' (hediye),
   /// 'rest' (kişisel mola). Parayla o üyenin moralini/sadakatini/yorgunluğunu
   /// iyileştirir; maliyet prestijle ölçeklenir. (ok, message) döner.

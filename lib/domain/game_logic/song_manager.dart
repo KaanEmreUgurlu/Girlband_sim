@@ -457,6 +457,11 @@ class SongManager {
     required int titleQualityBonus,
     required LyricOption lyricOption,
     required bool hasMusicVideo,
+    int conceptQBonus = 0,
+    double conceptFollMult = 1.0,
+    double conceptPopMult = 1.0,
+    int conceptRep = 0,
+    int conceptScandal = 0,
   }) async {
     final big5 = await _groupAvgBig5(groupId);
     final disc = await groupDisciplineAvg(groupId);
@@ -496,6 +501,7 @@ class SongManager {
             gFit +
             sFit +
             mvBonus +
+            conceptQBonus + // comeback konsept kalite katkısı
             variance)
         .round()
         .clamp(1, 100);
@@ -519,10 +525,13 @@ class SongManager {
     // Çıkış ivmeleri — flop ise SIFIR
     final mvMult = hasMusicVideo ? 1.6 : 1.0;
     final factor = await GroupManager(db).currentPopGainFactor(careerId);
-    final popBoost = flops ? 0 : (rawQ * 500 * mvMult * factor).round();
+    final popBoost =
+        flops ? 0 : (rawQ * 500 * mvMult * factor * conceptPopMult).round();
     final followerGain = flops
         ? 0
-        : (rawQ * 180 * (0.7 + big5.extraversion / 150.0) * mvMult).round();
+        : (rawQ * 180 * (0.7 + big5.extraversion / 150.0) * mvMult *
+                conceptFollMult)
+            .round();
     final g = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))
         .getSingleOrNull();
     if (g != null) {
@@ -530,6 +539,11 @@ class SongManager {
         GroupsCompanion(
           totalPopularity: Value(g.totalPopularity + popBoost),
           socialFollowers: Value(g.socialFollowers + followerGain),
+          // Konsept itibar/skandal etkisi
+          reputation: Value((g.reputation + (flops ? 0 : conceptRep))
+              .clamp(0, 100)),
+          scandalHeat: Value((g.scandalHeat + (flops ? 0 : conceptScandal))
+              .clamp(0, 100)),
           lastReleaseMonth: Value(absMonth),
         ),
       );
@@ -665,6 +679,10 @@ class SongManager {
     for (final s in songs) {
       final pos = s.currentChartPosition ?? 100;
       base += (101 - pos) * 35; // YÜKSELTİLDİ (#1 ≈ 3500/ay)
+      // Stream sayacını biriktir (1M stream başarımı için; #1 ≈ 200K/ay)
+      final monthlyStreams = (101 - pos) * 2000;
+      await (db.update(db.songs)..where((t) => t.id.equals(s.id))).write(
+          SongsCompanion(totalStreams: Value(s.totalStreams + monthlyStreams)));
     }
     // İtibar çarpanı (0.6..1.6) ve skandal cezası
     final repMult = 0.6 + group.reputation / 100.0;

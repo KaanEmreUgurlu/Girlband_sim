@@ -206,7 +206,7 @@ class AlbumManager {
           category: const Value('pr'),
           title: 'Albüm Çıktı: $title 💿',
           description: Value(
-              '$tracks parçalık albüm yayınlandı! Satış +${_fmt(salesIncome)}₺, popülarite +${_fmt(popBoost)}, takipçi +${_fmt(followerGain)}.'),
+              '$tracks parçalık albüm yayınlandı! Satış +${_fmt(salesIncome)}₺, erişim +${_fmt(popBoost)}, takipçi +${_fmt(followerGain)}.'),
           monthOccurred: absMonth,
           impactValue: Value(popBoost),
           resolved: const Value(true),

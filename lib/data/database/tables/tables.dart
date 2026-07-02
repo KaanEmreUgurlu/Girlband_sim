@@ -116,6 +116,8 @@ class PlayerCareers extends Table {
   IntColumn get finalScore => integer().nullable()();
   IntColumn get awardsWon => integer().withDefault(const Constant(0))();
   TextColumn get legacyBonusApplied => text().nullable()();
+  // Zorluk modu: easy | medium | hard (genel başarımlar için)
+  TextColumn get difficulty => text().withDefault(const Constant('medium'))();
 }
 
 class CurrencyWallets extends Table {

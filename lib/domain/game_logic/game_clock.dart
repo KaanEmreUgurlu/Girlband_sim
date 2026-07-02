@@ -48,7 +48,8 @@ class GameClock {
 
   Future<int> startNewCareer(
       {String agencyName = 'Yıldız Ajans',
-      int budget = startingCapital}) async {
+      int budget = startingCapital,
+      String difficulty = 'medium'}) async {
     // Aktif kariyer(ler)i önce arşivle, sonra kapat
     final actives = await (db.select(db.playerCareers)
           ..where((t) => t.status.equals('active')))
@@ -73,6 +74,7 @@ class GameClock {
             agencyName: Value(cleanName),
             startedAt: DateTime.now(),
             status: const Value('active'),
+            difficulty: Value(difficulty),
           ),
         );
 
@@ -237,7 +239,8 @@ class GameClock {
       // Ay sonu: garip aylık ödüller + gazete manşeti (bazen)
       if (isNewMonth) {
         report.monthlyAward =
-            await _group.maybeMonthlyAward(currentCareer.id, nextMonth);
+            await _group.maybeMonthlyAward(
+                currentCareer.id, (nextYear - 1) * 12 + nextMonth);
         report.newspaperHeadline =
             await _group.maybeNewspaperHeadline(currentCareer.id, nextMonth);
       }
