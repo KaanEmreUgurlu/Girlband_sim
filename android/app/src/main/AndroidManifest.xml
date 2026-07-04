@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Google Fonts (Baloo2) ilk açılışta indirilir -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="girlband_sim"
+        android:label="Girlband Menajer"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -2,6 +2,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:drift/drift.dart' as drift;
 
 import 'providers/database_provider.dart';
@@ -36,8 +38,7 @@ final eliminatedThisMonthProvider =
 const int kPrPerWeek = 2;
 final prUsedThisWeekProvider = StateProvider<int>((ref) => 0);
 
-// Reklam anlaşması: AYLIK 3 hak (ay başında sıfırlanır). 1. hak doğrudan para,
-// 2. ve 3. haklar ödüllü reklam izlemesi gerektirir (AdMob — Play Store sürümü).
+// Reklam anlaşması: AYLIK 3 hak (ay başında sıfırlanır).
 const int kAdDealsPerMonth = 3;
 final adDealsUsedThisMonthProvider = StateProvider<int>((ref) => 0);
 
@@ -54,7 +55,7 @@ const List<String> kGameTips = [
   'Şarkı çıkarmak ekibi yorar. Yorgunluk 80\'i geçince yeni şarkı çıkamazsın; tatil ver.',
   'İtibarın düşük, skandalın yüksekse konser ZARAR edebilir. Önce itibarı toparla.',
   'Bir üyenin morali çok düşerse ayrılmak ister. Detayından "Birebir İlgi" ile moral ver.',
-  'Reklam anlaşması ayda 3 hak: ilki direkt para, diğerleri reklam izleme ister.',
+  'Reklam anlaşması ayda 3 hak verir — hızlı para ama imajı yıpratır.',
   'Büyüdükçe "prestij vergisi" tüm masrafları artırır — gelirini gidere göre planla.',
   'Albümde kaliteli single\'ları topla; hit albüm "Yılın Grubu" için şart.',
   'Sponsor seçerken sadece parayı değil, itibar ve fandom etkisini de düşün.',
@@ -418,7 +419,7 @@ Future<List<({String name, String? image, String rarity, int score})>>
 
 /// İnteraktif prova akışı: yetenek seç → şarkı seç → herkesin performansı.
 Future<void> runInteractivePractice(BuildContext context, WidgetRef ref) async {
-  // 1) Yetenek seç
+  // 1) Yetenek seç (istemeyen "Boş Geç" ile atlayabilir)
   final skill = await showDialog<int>(
     context: context,
     builder: (dctx) => AlertDialog(
@@ -441,6 +442,13 @@ Future<void> runInteractivePractice(BuildContext context, WidgetRef ref) async {
           );
         }),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dctx),
+          child: Text('Boş Geç',
+              style: TextStyle(color: AppColors.textSecondary)),
+        ),
+      ],
     ),
   );
   if (skill == null || !context.mounted) return;
@@ -687,7 +695,8 @@ String positionTr(String p) {
 
 // Oyun içinde miyiz (true) yoksa ana menüde mi (false)?
 final inGameProvider = StateProvider<bool>((ref) => false);
-// Ses ayarı (şimdilik placeholder — gerçek ses yok)
+
+// Efekt sesleri aç/kapa (Ayarlar)
 final soundEnabledProvider = StateProvider<bool>((ref) => true);
 
 // Kariyer geçmişi
@@ -699,16 +708,26 @@ final careerHistoryProvider =
       .get();
 });
 
-void main() {
+// Koyu tema seçimi (Ayarlar'dan; kalıcı — shared_preferences)
+final darkThemeProvider = StateProvider<bool>((ref) => AppColors.dark);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Kayıtlı tema tercihini yükle
+  final prefs = await SharedPreferences.getInstance();
+  AppColors.dark = prefs.getBool('darkTheme') ?? false;
   runApp(const ProviderScope(child: MyApp()));
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends ConsumerWidget {
   const MyApp({super.key});
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Tema değişince tüm uygulama yeniden kurulup renkler tazelensin
+    final dark = ref.watch(darkThemeProvider);
     return MaterialApp(
-      title: 'Girlband Sim',
+      key: ValueKey('theme-$dark'),
+      title: 'Girlband Menajer',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       // Tüm ekranların arkasına sahne gradyanı (scaffold zeminleri şeffaf)
@@ -893,7 +912,7 @@ class _GameScaffold extends ConsumerWidget {
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: AppColors.primary,
-          flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+          flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
           leading: Builder(
             builder: (ctx) => IconButton(
               icon: const Icon(Icons.home),
@@ -972,14 +991,12 @@ class _GameScaffold extends ConsumerWidget {
               builder: (ctx) {
                 final pendingBlock =
                     (ref.watch(pendingEventsProvider).value?.length ?? 0) > 0;
-                return IconButton(
-                icon: Icon(Icons.fast_forward,
-                    color: (advanceBlock != null || pendingBlock)
-                        ? Colors.white38
-                        : null),
-                tooltip: advanceBlock ??
-                    (pendingBlock ? 'Önce bekleyen kararı yanıtla' : 'Sonraki Hafta'),
-                onPressed: () async {
+                final blocked = advanceBlock != null || pendingBlock;
+                // OYUNUN ANA BUTONU: altın "Hafta ▶" hapı (küçük ikon değil)
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 9, 10, 9),
+                  child: PressableScale(
+                onTap: () async {
                   // Kilit: seçme/eleme tamamlanmadan zaman atlanamaz
                   if (advanceBlock != null) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
@@ -1110,7 +1127,7 @@ class _GameScaffold extends ConsumerWidget {
                           title: const Text('🎉 OYUNU KAZANDIN!',
                               style: TextStyle(color: Colors.amber)),
                           content: const Text(
-                              'Bir kariyerde TÜM kariyer başarımlarını açtın — ana hedef tamamlandı!\n\n'
+                              'Bir kariyerde tüm çekirdek başarımları açtın — ana hedef tamamlandı!\n\n'
                               'Efsane bir menajersin. İstersen bu kariyeri sürdürebilir ya da yeni bir kariyerle genel başarımları kovalayabilirsin.'),
                           actions: [
                             TextButton(
@@ -1214,21 +1231,13 @@ class _GameScaffold extends ConsumerWidget {
                       return;
                     }
 
-                    // Üye ayrılma uyarısı (kritik)
+                    // Üye ayrılma → FLAŞ HABER popup'ı (kritik)
                     if (report.departedMembers.isNotEmpty) {
+                      ref.invalidate(socialPostsProvider);
                       showDialog(
                         context: ctx,
-                        builder: (dctx) => AlertDialog(
-                          title: const Text('💔 Üye Ayrıldı'),
-                          content: Text(
-                              '${report.departedMembers.join(", ")} sadakatini yitirerek gruptan ayrıldı.'),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(dctx),
-                              child: const Text('Tamam'),
-                            ),
-                          ],
-                        ),
+                        builder: (dctx) =>
+                            _FlashNewsDialog(names: report.departedMembers),
                       );
                     }
 
@@ -1367,12 +1376,64 @@ class _GameScaffold extends ConsumerWidget {
                     }
                   }
                 },
-              );
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: blocked ? null : AppColors.goldGradient,
+                        color: blocked ? Colors.white24 : null,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: blocked
+                            ? null
+                            : [
+                                BoxShadow(
+                                    color: AppColors.gold.withAlpha(120),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3)),
+                              ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.play_arrow_rounded,
+                              size: 20,
+                              color: blocked
+                                  ? Colors.white60
+                                  : AppColors.inkAlways),
+                          const SizedBox(width: 2),
+                          Text('Hafta',
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: blocked
+                                      ? Colors.white60
+                                      : AppColors.inkAlways)),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
             }),
           ],
-          bottom: const TabBar(
+          bottom: TabBar(
             isScrollable: true,
-            tabs: [
+            dividerColor: Colors.transparent,
+            indicatorSize: TabBarIndicatorSize.tab,
+            indicatorPadding:
+                const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
+            indicator: BoxDecoration(
+              gradient: AppColors.goldGradient,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: const [
+                BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 6,
+                    offset: Offset(0, 2)),
+              ],
+            ),
+            labelColor: AppColors.inkAlways,
+            unselectedLabelColor: Colors.white.withAlpha(215),
+            tabs: const [
               Tab(icon: Icon(Icons.gite), text: 'Kamp'),
               Tab(icon: Icon(Icons.star), text: 'Şirketim'),
               Tab(icon: Icon(Icons.school), text: 'Koçlar'),
@@ -1498,12 +1559,17 @@ class _RecruitView extends ConsumerWidget {
                 'Seçmeler: 50 aday arasından $kRecruitTarget kişi seç. '
                 'Kalan: $remaining ($companyCount/$kRecruitTarget). '
                 '$kRecruitTarget olunca eleme aşaması başlar.',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    color: AppColors.onBgStrong),
               ),
             ),
             Expanded(
               child: trainees.isEmpty
-                  ? const Center(child: Text('Kampta aday kalmadı.'))
+                  ? Center(
+                      child: Text('Kampta aday kalmadı.',
+                          style: TextStyle(color: AppColors.onBgSoft)))
                   : ListView.builder(
                       itemCount: trainees.length,
                       itemBuilder: (context, i) {
@@ -1649,7 +1715,8 @@ class _EliminationView extends ConsumerWidget {
                   Text(
                       'Eleme tamam! $count kişi kaldı.\n"Grup" sekmesinden debüt edecek $kGroupSize kişiyi seç — kalan $count\'dan ${count - kGroupSize}\'i yedek olacak.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 15)),
+                      style: TextStyle(
+                          fontSize: 15, color: AppColors.onBgStrong)),
                 ],
               ),
             ),
@@ -1679,8 +1746,10 @@ class _EliminationView extends ConsumerWidget {
                     'ELEME — kadroyu $kElimTarget kişiye indir (sonra 6\'sını seçeceksin). '
                     'Kalan: $count → $kElimTarget. Bu ay elenen: $elimThisMonth/$kElimPerMonth. '
                     '${canElim ? "En az gelişen üstte. Ay ilerledikçe eğitimle ayrışırlar." : "Bu ayki eleme hakkın doldu — sonraki aya geç."}',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 12),
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        color: AppColors.onBgStrong),
                   ),
                   const SizedBox(height: 8),
                   SizedBox(
@@ -1781,7 +1850,9 @@ class _CompanyTab extends ConsumerWidget {
       error: (e, s) => Center(child: Text('Hata: $e')),
       data: (idols) {
         if (idols.isEmpty) {
-          return const Center(child: Text('Henüz şirkette kimse yok.'));
+          return Center(
+              child: Text('Henüz şirkette kimse yok.',
+                  style: TextStyle(color: AppColors.onBgSoft)));
         }
         return ListView.builder(
           itemCount: idols.length,
@@ -1932,15 +2003,10 @@ class _MemberCareSectionState extends ConsumerState<_MemberCareSection> {
               width: 70,
               child: Text(label, style: const TextStyle(fontSize: 12))),
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
+            child: GameBar(
                 value: (value / 100).clamp(0.0, 1.0),
-                minHeight: 7,
-                backgroundColor: AppColors.surfaceHigh,
-                valueColor: AlwaysStoppedAnimation(color),
-              ),
-            ),
+                color: color,
+                height: 7),
           ),
           const SizedBox(width: 6),
           Text('$value', style: const TextStyle(fontSize: 12)),
@@ -1962,7 +2028,7 @@ class _MemberCareSectionState extends ConsumerState<_MemberCareSection> {
         children: [
           Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
           Text(price,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 11, color: AppColors.textSecondary)),
         ],
       ),
@@ -2121,7 +2187,9 @@ class _CoachesTab extends ConsumerWidget {
       error: (e, s) => Center(child: Text('Hata: $e')),
       data: (coaches) {
         if (coaches.isEmpty) {
-          return const Center(child: Text('Koç havuzu boş.'));
+          return Center(
+              child: Text('Koç havuzu boş.',
+                  style: TextStyle(color: AppColors.onBgSoft)));
         }
         final mult = ref.watch(costMultProvider);
         final hired = coaches.where((c) => c.isHired);
@@ -2254,15 +2322,8 @@ class _FormationViewState extends ConsumerState<_FormationView> {
                     color: color))),
         const SizedBox(width: 4),
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
-              value: (value / 100).clamp(0.0, 1.0),
-              minHeight: 5,
-              backgroundColor: AppColors.surfaceHigh,
-              valueColor: AlwaysStoppedAnimation(color),
-            ),
-          ),
+          child: GameBar(
+              value: (value / 100).clamp(0.0, 1.0), color: color, height: 5),
         ),
         const SizedBox(width: 4),
         SizedBox(
@@ -2316,7 +2377,7 @@ class _FormationViewState extends ConsumerState<_FormationView> {
             _skillBar('R', r, AppColors.accentBlue),
             const SizedBox(height: 8),
             Text('Ruh: ${idol.mood}  •  Nadirlik: ${c.rarity}',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 12, color: AppColors.textSecondary)),
           ],
         ),
@@ -2357,7 +2418,7 @@ class _FormationViewState extends ConsumerState<_FormationView> {
                 'Şu an ${idols.length} kişi var, $kElimTarget kişiye inmen gerekiyor '
                 '(her ay en fazla $kElimPerMonth eleme). Sonra $kGroupSize\'sını seçeceksin.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 14),
+                style: TextStyle(fontSize: 14, color: AppColors.onBgSoft),
               ),
             ),
           );
@@ -2378,7 +2439,7 @@ class _FormationViewState extends ConsumerState<_FormationView> {
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
               decoration:
-                  const BoxDecoration(gradient: AppColors.headerGradient),
+                  BoxDecoration(gradient: AppColors.headerGradient),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2516,7 +2577,7 @@ class _FormationViewState extends ConsumerState<_FormationView> {
                                   Text('"${_quoteFor(idol.id)}"',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 11,
                                           fontStyle: FontStyle.italic,
                                           color: AppColors.textSecondary)),
@@ -2624,9 +2685,12 @@ class _GroupDashboardView extends ConsumerWidget {
       children: [
         // ── Başlık ──
         Text(g.groupName,
-            style: Theme.of(context).textTheme.displayMedium),
+            style: Theme.of(context)
+                .textTheme
+                .displayMedium
+                ?.copyWith(color: AppColors.onBgStrong)),
         Text('${g.formationMonth}. ayda kuruldu • ${dash.members.length} üye',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+            style: TextStyle(color: AppColors.onBgSoft, fontSize: 13)),
         const SizedBox(height: 14),
 
         // ── SAHNE GÖRÜNÜMÜ ──
@@ -2638,9 +2702,12 @@ class _GroupDashboardView extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('Üyeler',
-                style: Theme.of(context).textTheme.headlineSmall),
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(color: AppColors.onBgStrong)),
             Text('${dash.members.length} kişi',
-                style: Theme.of(context).textTheme.bodyMedium),
+                style: TextStyle(color: AppColors.onBgSoft, fontSize: 14)),
           ],
         ),
         const SizedBox(height: 12),
@@ -2949,25 +3016,38 @@ class _GroupDashboardView extends ConsumerWidget {
 
   Widget _resChip(IconData icon, Color color, String label, String value,
       {int? animatedValue, String Function(int)? formatter}) {
-    const valueStyle = TextStyle(
+    final valueStyle = TextStyle(
         fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary);
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+              color: color.withAlpha(26),
+              blurRadius: 8,
+              offset: const Offset(0, 3)),
+        ],
       ),
       child: Row(
         children: [
-          Icon(icon, color: color, size: 20),
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: color.withAlpha(30),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 18),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 11, color: AppColors.textSecondary)),
                 animatedValue != null
                     ? AnimatedCount(animatedValue,
@@ -2990,7 +3070,7 @@ class _GroupDashboardView extends ConsumerWidget {
         Icon(icon, color: color, size: 18),
         const SizedBox(height: 3),
         Text(label,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 10, color: AppColors.textSecondary)),
         const SizedBox(height: 1),
         Text(value,
@@ -3070,7 +3150,7 @@ class _PopularityChart extends StatelessWidget {
                   SizedBox(
                       width: 18,
                       child: Text('${i + 1}',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
                               fontWeight: FontWeight.w700))),
@@ -3089,22 +3169,14 @@ class _PopularityChart extends StatelessWidget {
                         )),
                   ),
                   Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: ratio,
-                        minHeight: 7,
-                        backgroundColor: AppColors.surfaceHigh,
-                        valueColor: AlwaysStoppedAnimation(color),
-                      ),
-                    ),
+                    child: GameBar(value: ratio, color: color, height: 7),
                   ),
                   const SizedBox(width: 8),
                   SizedBox(
                     width: 42,
                     child: Text(fmtCount(pop.round()),
                         textAlign: TextAlign.end,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 11, color: AppColors.textSecondary)),
                   ),
                 ],
@@ -3166,7 +3238,7 @@ class _SalaryPanel extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Katsayı ×${data.growthMult.toStringAsFixed(2)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12, color: AppColors.textSecondary)),
               Text('Toplam: ${fmtCount(data.total)}₺/ay',
                   style: const TextStyle(
@@ -3198,7 +3270,7 @@ class _SalaryPanel extends ConsumerWidget {
             );
           }),
           const SizedBox(height: 4),
-          const Text(
+          Text(
               'Maaşlar nadirliğe göre belirlenir; büyüdükçe katsayı büyür. Rakip transfer baskısında üyeyi tutmak için verilen zam da eklenir.',
               style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
         ],
@@ -3296,7 +3368,7 @@ class _MemberTile extends StatelessWidget {
                     ],
                   ),
                   Text('$position${isCenter ? " • Center" : ""}',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(height: 4),
                   Row(
@@ -3313,7 +3385,7 @@ class _MemberTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text('$overall OVR',
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textSecondary)),
@@ -3380,7 +3452,7 @@ class _ConcertCard extends ConsumerWidget {
                   _progressLine('Takipçi', elig.followers,
                       ConcertManager.followerThreshold),
                 ] else ...[
-                  const Text('Konser ve tur düzenleyerek büyük gelir ve erişim kazan.',
+                  Text('Konser ve tur düzenleyerek büyük gelir ve erişim kazan.',
                       style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(height: 10),
                   Row(
@@ -3429,16 +3501,10 @@ class _ConcertCard extends ConsumerWidget {
             child: Text(label, style: const TextStyle(fontSize: 11)),
           ),
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
+            child: GameBar(
                 value: frac,
-                minHeight: 6,
-                backgroundColor: AppColors.surfaceHigh,
-                valueColor: AlwaysStoppedAnimation(
-                    done ? Colors.green : Colors.indigo),
-              ),
-            ),
+                color: done ? Colors.green : Colors.indigo,
+                height: 6),
           ),
           const SizedBox(width: 6),
           Text('${fmtCount(value)}/${fmtCount(target)}',
@@ -3486,7 +3552,7 @@ class _ConcertCard extends ConsumerWidget {
                                     : AppColors.ink)),
                         const SizedBox(height: 2),
                         Text(locked ? '🔒 ${s.blurb}' : s.blurb,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 12,
                                 color: AppColors.textSecondary)),
                         const SizedBox(height: 6),
@@ -3551,7 +3617,7 @@ class _ConcertCard extends ConsumerWidget {
                                     : AppColors.ink)),
                         const SizedBox(height: 2),
                         Text(locked ? '🔒 ${t.blurb}' : t.blurb,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 12,
                                 color: AppColors.textSecondary)),
                         const SizedBox(height: 6),
@@ -3860,15 +3926,35 @@ class _SongsTabState extends ConsumerState<_SongsTab> {
   Widget _viewTab(String label, int index) {
     final active = _view == index;
     return Expanded(
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          backgroundColor: active ? Colors.pink : Colors.transparent,
-          foregroundColor: active ? Colors.white : Colors.pink,
-          side: const BorderSide(color: Colors.pink),
-          padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: PressableScale(
+        onTap: () => setState(() => _view = index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: active ? AppColors.buttonGradient : null,
+            color: active ? null : AppColors.surface,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(
+                color: active ? Colors.transparent : AppColors.border,
+                width: 1.5),
+            boxShadow: active
+                ? [
+                    BoxShadow(
+                        color: AppColors.primary.withAlpha(80),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3)),
+                  ]
+                : null,
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : AppColors.textSecondary)),
         ),
-        onPressed: () => setState(() => _view = index),
-        child: Text(label, style: const TextStyle(fontSize: 13)),
       ),
     );
   }
@@ -4192,9 +4278,10 @@ class _SongSelectionSheetState extends State<_SongSelectionSheet> {
       minChildSize: 0.5,
       maxChildSize: 0.95,
       builder: (_, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius:
+              const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: Column(
           children: [
@@ -4239,7 +4326,7 @@ class _SongSelectionSheetState extends State<_SongSelectionSheet> {
                               fontSize: 12, fontWeight: FontWeight.w800)),
                       const Spacer(),
                       Text(_concept.hint,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 10, color: AppColors.textSecondary)),
                     ],
                   ),
@@ -4710,7 +4797,11 @@ class _LyricStep extends StatelessWidget {
         // Klip seçeneği
         Container(
           decoration: BoxDecoration(
-            color: hasMV ? Colors.deepPurple.shade50 : AppColors.surfaceHigh,
+            color: hasMV
+                ? (AppColors.dark
+                    ? Colors.deepPurple.withAlpha(80)
+                    : Colors.deepPurple.shade50)
+                : AppColors.surfaceHigh,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
                 color: hasMV ? Colors.deepPurple : AppColors.surfaceHigh),
@@ -4721,8 +4812,9 @@ class _LyricStep extends StatelessWidget {
             activeThumbColor: Colors.deepPurple,
             title: const Text('Klip çek (+kalite, +erişim)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-            subtitle: const Text(
-                'Klipli daha pahalı ama daha çok dinlenir.\nMaliyet: ${SongManager.baseReleaseCost}₺ + ${SongManager.musicVideoCost}₺ klip'),
+            subtitle: Text(
+                'Klipli daha pahalı ama daha çok dinlenir.\nMaliyet: ${(SongManager.baseReleaseCost * costMult).round()}₺ + ${(SongManager.musicVideoCost * costMult).round()}₺ klip'
+                '${costMult > 1.01 ? '\n(Prestij Vergisi ×${costMult.toStringAsFixed(1)} dahil)' : ''}'),
             secondary: Icon(Icons.movie,
                 color: hasMV ? Colors.deepPurple : Colors.grey),
           ),
@@ -4862,7 +4954,9 @@ class _DiscoView extends ConsumerWidget {
       error: (e, _) => Center(child: Text('Hata: $e')),
       data: (songs) {
         if (songs.isEmpty) {
-          return const Center(child: Text('Henüz şarkı çıkarılmadı.'));
+          return Center(
+              child: Text('Henüz şarkı çıkarılmadı.',
+                  style: TextStyle(color: AppColors.onBgSoft)));
         }
         return ListView.builder(
           itemCount: songs.length,
@@ -4872,21 +4966,70 @@ class _DiscoView extends ConsumerWidget {
             final offChart = pos == null;
             final quality = s.qualityScore ?? 0;
             final streams = s.totalStreams;
+            // Şarkıya özel "albüm kapağı" gradyanı (id'den deterministik)
+            const coverGrads = [
+              [Color(0xFFE5447F), Color(0xFF7E2A9C)],
+              [Color(0xFF6D5BD0), Color(0xFF21B5C4)],
+              [Color(0xFFF2B544), Color(0xFFE5447F)],
+              [Color(0xFF7C1F46), Color(0xFF6D5BD0)],
+              [Color(0xFF21B5C4), Color(0xFF7E2A9C)],
+              [Color(0xFF8C2470), Color(0xFFF2B544)],
+            ];
+            final cg = coverGrads[s.id % coverGrads.length];
             return Card(
               margin:
                   const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: offChart
-                      ? AppColors.surfaceHigh
-                      : Colors.pink.shade100,
-                  child: Text(
-                    offChart ? '—' : '#$pos',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: offChart ? 14 : 11,
-                      color: offChart ? Colors.grey : Colors.pinkAccent,
-                    ),
+                leading: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Stack(
+                    children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: offChart
+                                  ? [AppColors.surfaceHigh, AppColors.border]
+                                  : cg),
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                                color: (offChart ? Colors.grey : cg[0])
+                                    .withAlpha(70),
+                                blurRadius: 6,
+                                offset: const Offset(0, 3)),
+                          ],
+                        ),
+                        child: Icon(Icons.music_note,
+                            color:
+                                offChart ? Colors.grey : Colors.white,
+                            size: 24),
+                      ),
+                      if (!offChart)
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              gradient: AppColors.goldGradient,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: Colors.white, width: 1.5),
+                            ),
+                            child: Text('#$pos',
+                                style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.inkAlways)),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 title:
@@ -4924,7 +5067,9 @@ class _ChartView extends ConsumerWidget {
       error: (e, _) => Center(child: Text('Hata: $e')),
       data: (entries) {
         if (entries.isEmpty) {
-          return const Center(child: Text('Grafik verisi yok.'));
+          return Center(
+              child: Text('Grafik verisi yok.',
+                  style: TextStyle(color: AppColors.onBgSoft)));
         }
         return Column(
           children: [
@@ -4954,10 +5099,28 @@ class _ChartView extends ConsumerWidget {
                     rankColor = Colors.pinkAccent;
                   } else if (e.isRival) {
                     bg = AppColors.secondary.withAlpha(28);
-                    rankColor = Colors.indigo;
+                    rankColor = AppColors.dark
+                        ? Colors.indigo.shade200
+                        : Colors.indigo;
                   } else {
                     bg = AppColors.surface;
                     rankColor = Colors.grey;
+                  }
+
+                  // Top-3 madalya renkleri (altın/gümüş/bronz)
+                  Gradient? medal;
+                  if (e.rank == 1) {
+                    medal = AppColors.goldGradient;
+                  } else if (e.rank == 2) {
+                    medal = const LinearGradient(colors: [
+                      Color(0xFFCFD8DC),
+                      Color(0xFF90A4AE),
+                    ]);
+                  } else if (e.rank == 3) {
+                    medal = const LinearGradient(colors: [
+                      Color(0xFFD7995B),
+                      Color(0xFFA76A3A),
+                    ]);
                   }
 
                   return Container(
@@ -4966,15 +5129,36 @@ class _ChartView extends ConsumerWidget {
                       dense: true,
                       leading: SizedBox(
                         width: 36,
-                        child: Text(
-                          '#${e.rank}',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: rankColor,
-                          ),
-                        ),
+                        child: medal != null
+                            ? Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  gradient: medal,
+                                  shape: BoxShape.circle,
+                                  boxShadow: const [
+                                    BoxShadow(
+                                        color: Colors.black26,
+                                        blurRadius: 4,
+                                        offset: Offset(0, 2)),
+                                  ],
+                                ),
+                                child: Text('${e.rank}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 15,
+                                        color: Colors.white)),
+                              )
+                            : Text(
+                                '#${e.rank}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                  color: rankColor,
+                                ),
+                              ),
                       ),
                       title: Text(e.title,
                           style: TextStyle(
@@ -5012,7 +5196,8 @@ class _ChartView extends ConsumerWidget {
             decoration:
                 BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
         const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 11)),
+        Text(label,
+            style: TextStyle(fontSize: 11, color: AppColors.onBgSoft)),
       ],
     );
   }
@@ -5116,15 +5301,7 @@ class _Big5Bars extends StatelessWidget {
                 child: Text(r.label, style: const TextStyle(fontSize: 12)),
               ),
               Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: r.val / 100.0,
-                    minHeight: 8,
-                    backgroundColor: AppColors.surfaceHigh,
-                    valueColor: AlwaysStoppedAnimation(r.color),
-                  ),
-                ),
+                child: GameBar(value: r.val / 100.0, color: r.color, height: 8),
               ),
               const SizedBox(width: 6),
               SizedBox(
@@ -5204,30 +5381,42 @@ class _SocialTab extends ConsumerWidget {
             // ── Bekleyen kararlar ──
             if (pending.isNotEmpty) ...[
               const SizedBox(height: 8),
-              const Text('🔔 Bekleyen Kararlar',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              Text('🔔 Bekleyen Kararlar',
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.onBgStrong)),
               const SizedBox(height: 6),
               ...pending.map((ev) => _PendingEventCard(ev: ev)),
             ],
 
             // ── Sponsorluk ──
             const SizedBox(height: 12),
-            const Text('🤝 Sponsorluk',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            Text('🤝 Sponsorluk',
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.onBgStrong)),
             const SizedBox(height: 6),
             _SponsorCard(group: g),
 
-            // ── Reklam anlaşması (aylık 3 hak; 2-3. hak ödüllü reklam) ──
+            // ── Reklam anlaşması (aylık 3 hak) ──
             const SizedBox(height: 12),
-            const Text('📺 Reklam Anlaşması',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            Text('📺 Reklam Anlaşması',
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.onBgStrong)),
             const SizedBox(height: 6),
             const _AdDealCard(),
 
             // ── PR aksiyonları (reklam anlaşması hariç) ──
             const SizedBox(height: 12),
-            const Text('📣 PR Aksiyonları',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            Text('📣 PR Aksiyonları',
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.onBgStrong)),
             const SizedBox(height: 6),
             ...PRManager.campaigns
                 .where((c) => c.key != 'ad_deal')
@@ -5267,8 +5456,11 @@ class _SocialTab extends ConsumerWidget {
 
             // ── Akış ──
             const SizedBox(height: 12),
-            const Text('📰 Akış',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            Text('📰 Akış',
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.onBgStrong)),
             const SizedBox(height: 6),
             if (feed.isEmpty)
               const Padding(
@@ -5297,15 +5489,7 @@ class _SocialTab extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 2),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(5),
-          child: LinearProgressIndicator(
-            value: value / max,
-            minHeight: 9,
-            backgroundColor: AppColors.surfaceHigh,
-            valueColor: AlwaysStoppedAnimation(color),
-          ),
-        ),
+        GameBar(value: value / max, color: color, height: 9),
       ],
     );
   }
@@ -5343,7 +5527,7 @@ class _PendingEventCard extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
             Text(ev.description ?? '',
-                style: const TextStyle(fontSize: 13, color: AppColors.textPrimary)),
+                style: TextStyle(fontSize: 13, color: AppColors.textPrimary)),
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
@@ -5410,7 +5594,7 @@ Future<void> _showEventDecision(
                             ),
                             const SizedBox(height: 6),
                             Text(m.name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontWeight: FontWeight.w900,
                                     color: AppColors.ink)),
                           ],
@@ -5426,7 +5610,7 @@ Future<void> _showEventDecision(
                 // Soru / açıklama
                 Text(ev.description ?? '',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                         color: AppColors.ink,
@@ -5498,79 +5682,6 @@ Color _accentForCategory(String category, dynamic meta) {
   }
 }
 
-// ── Ödüllü reklam (PLACEHOLDER) ──────────────────────────────────────────────
-// Şimdilik sahte bir "reklam izleme" akışı. Play Store sürümünde buranın yerine
-// google_mobile_ads paketiyle gerçek RewardedAd gelecek:
-//   RewardedAd.load(...) → ad.show(onUserEarnedReward: (_, reward) => ödül ver)
-// Bu fonksiyon true dönerse ödül verilir, false dönerse iptal.
-Future<bool> showRewardedAd(BuildContext context) async {
-  return await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dctx) => const _RewardedAdDialog(),
-      ) ??
-      false;
-}
-
-class _RewardedAdDialog extends StatefulWidget {
-  const _RewardedAdDialog();
-  @override
-  State<_RewardedAdDialog> createState() => _RewardedAdDialogState();
-}
-
-class _RewardedAdDialogState extends State<_RewardedAdDialog> {
-  bool _watching = false;
-  int _remaining = 3;
-
-  Future<void> _watch() async {
-    setState(() => _watching = true);
-    // Sahte reklam: 3 saniye geri sayım (gerçeğinde AdMob reklamı oynar)
-    for (var i = 3; i > 0; i--) {
-      if (!mounted) return;
-      setState(() => _remaining = i);
-      await Future.delayed(const Duration(seconds: 1));
-    }
-    if (mounted) Navigator.pop(context, true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('📺 Ödüllü Reklam'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!_watching) ...[
-            const Text(
-                'Bu hakta geliri almak için kısa bir reklam izle.\n\n(Şimdilik demo — Play Store sürümünde gerçek reklam olacak.)',
-                style: TextStyle(fontSize: 13)),
-          ] else ...[
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
-            Text('Reklam oynatılıyor... $_remaining',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-          ],
-        ],
-      ),
-      actions: _watching
-          ? null
-          : [
-              TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Vazgeç')),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.play_arrow, size: 18),
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white),
-                onPressed: _watch,
-                label: const Text('Reklamı İzle'),
-              ),
-            ],
-    );
-  }
-}
-
 // ── Reklam anlaşması kartı (aylık 3 hak) ──
 class _AdDealCard extends ConsumerWidget {
   const _AdDealCard();
@@ -5579,17 +5690,8 @@ class _AdDealCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final used = ref.watch(adDealsUsedThisMonthProvider);
     final full = used >= kAdDealsPerMonth;
-    final needsAd = used >= 1; // 1. hak bedava, 2-3. hak reklam ister
     final ad = PRManager.campaigns.firstWhere((c) => c.key == 'ad_deal');
-
-    String label;
-    if (full) {
-      label = 'Bu ay doldu';
-    } else if (needsAd) {
-      label = '📺 İzle & Al';
-    } else {
-      label = 'Reklam Çek';
-    }
+    final label = full ? 'Bu ay doldu' : 'Reklam Çek';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -5630,8 +5732,8 @@ class _AdDealCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
-                'Markayla reklam çek, hızlı gelir kazan (her seferinde imaj biraz aşınır). Ayda 3 hak: 1. hak direkt, 2. ve 3. hak ödüllü reklam izleyerek.',
+            Text(
+                'Markayla reklam çek, hızlı gelir kazan — ama her çekim imajı biraz yıpratır. Ayda 3 hak.',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             const SizedBox(height: 8),
             SizedBox(
@@ -5640,9 +5742,8 @@ class _AdDealCard extends ConsumerWidget {
                 style: ElevatedButton.styleFrom(
                     backgroundColor: full ? Colors.grey : Colors.green,
                     foregroundColor: Colors.white),
-                onPressed: full
-                    ? null
-                    : () => _runAdDeal(context, ref, ad, needsAd),
+                onPressed:
+                    full ? null : () => _runAdDeal(context, ref, ad),
                 child: Text(label),
               ),
             ),
@@ -5652,13 +5753,8 @@ class _AdDealCard extends ConsumerWidget {
     );
   }
 
-  Future<void> _runAdDeal(BuildContext context, WidgetRef ref, PRCampaign ad,
-      bool needsAd) async {
-    // 2. ve 3. hak: önce ödüllü reklam izlenmeli
-    if (needsAd) {
-      final watched = await showRewardedAd(context);
-      if (!watched) return;
-    }
+  Future<void> _runAdDeal(
+      BuildContext context, WidgetRef ref, PRCampaign ad) async {
     final db = ref.read(databaseProvider);
     final career = ref.read(activeCareerProvider).value;
     if (career == null) return;
@@ -5837,7 +5933,7 @@ class _SponsorCard extends ConsumerWidget {
                                 fontWeight: FontWeight.bold, fontSize: 16)),
                         const SizedBox(height: 2),
                         Text(o.offer.blurb,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 12,
                                 color: AppColors.textSecondary)),
                         const SizedBox(height: 8),
@@ -6025,19 +6121,19 @@ class _BuzzCard extends StatelessWidget {
                       currentAbsWeek == null
                           ? buzz.handle
                           : '${buzz.handle} · ${relativeWeekLabel(currentAbsWeek! - buzz.absWeek)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 11, color: AppColors.textSecondary)),
                   const SizedBox(height: 4),
                   Text(buzz.content, style: const TextStyle(fontSize: 13)),
                   const SizedBox(height: 6),
-                  const Row(
+                  Row(
                     children: [
                       Icon(Icons.favorite_border,
                           size: 14, color: AppColors.textSecondary),
-                      SizedBox(width: 3),
+                      const SizedBox(width: 3),
                       Icon(Icons.mode_comment_outlined,
                           size: 13, color: AppColors.textSecondary),
-                      SizedBox(width: 3),
+                      const SizedBox(width: 3),
                       Icon(Icons.repeat,
                           size: 14, color: AppColors.textSecondary),
                     ],
@@ -6068,7 +6164,7 @@ class SocialFeedScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('🐦 Sosyal Medya'),
       ),
       body: posts.isEmpty
@@ -6103,15 +6199,17 @@ class AchievementsAwardsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('🏅 Başarımlar & Ödüller'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
           Text('Başarımlar (${unlocked.length}/${AchievementManager.defs.length})',
-              style:
-                  const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.onBgStrong)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -6142,8 +6240,10 @@ class AchievementsAwardsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           Text('Kazanılan Ödüller (${awards.length})',
-              style:
-                  const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.onBgStrong)),
           const SizedBox(height: 8),
           if (awards.isEmpty)
             const Padding(
@@ -6233,7 +6333,7 @@ class _MonthlyReportDialog extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text('Ayrılan koç: ${report.quitCoaches.join(", ")}',
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 12, color: AppColors.textSecondary)),
               ),
             const Divider(height: 18),
@@ -6318,7 +6418,7 @@ const List<({String icon, String title, String body})> kHowToSections = [
     icon: '🎯',
     title: 'Amaç',
     body:
-        'Bir kız grubu kur ve büyüt. Ana hedef: bir kariyerde TÜM kariyer başarımlarını açmak. Yol boyunca rakip grup Manifesto\'yu geçmeye çalış.'
+        'Bir kız grubu kur ve büyüt. Ana hedef: bir kariyerde tüm çekirdek başarımları açmak (epik stream serisi bonus). Yol boyunca rakip grup Manifesto\'yu geçmeye çalış.'
   ),
   (
     icon: '🎤',
@@ -6379,7 +6479,7 @@ class HowToPlayScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('📖 Nasıl Oynanır?'),
       ),
       body: ListView(
@@ -6437,7 +6537,7 @@ class GlobalAchievementsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: Text('🌟 Genel Başarımlar (${unlocked.length}/${defs.length})'),
       ),
       body: ListView(
@@ -6448,7 +6548,7 @@ class GlobalAchievementsScreen extends ConsumerWidget {
             child: Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                  '🎯 Ana hedef: bir kariyerde TÜM kariyer başarımlarını açarak "Koleksiyoncu"yu kazan. Bu başarımlar kariyerler arası kalıcıdır.',
+                  '🎯 Ana hedef: bir kariyerde tüm çekirdek başarımları açarak "Koleksiyoncu"yu kazan. Epik stream serisi ekstra şan içindir. Bu başarımlar kariyerler arası kalıcıdır.',
                   style: TextStyle(fontSize: 13)),
             ),
           ),
@@ -6498,7 +6598,7 @@ class FinanceHistoryScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('💰 Mali Geçmiş'),
       ),
       body: txns.isEmpty
@@ -6808,7 +6908,7 @@ class _AwardDialog extends StatelessWidget {
             const SizedBox(height: 10),
             Text(title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 20,
                     color: AppColors.ink)),
@@ -6831,6 +6931,115 @@ class _AwardDialog extends StatelessWidget {
 }
 
 // ── Gazete küpürü popup'ı (ay sonu manşeti) ──
+// ── FLAŞ HABER: üye ayrılığı son dakika popup'ı ──────────────────────────────
+class _FlashNewsDialog extends StatelessWidget {
+  final List<String> names;
+  const _FlashNewsDialog({required this.names});
+
+  @override
+  Widget build(BuildContext context) {
+    final who = names.join(' ve ');
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 360),
+        decoration: BoxDecoration(
+          color: const Color(0xFF16101E),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.danger, width: 2),
+          boxShadow: [
+            BoxShadow(
+                color: AppColors.danger.withAlpha(90),
+                blurRadius: 24,
+                offset: const Offset(0, 8)),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Kırmızı son dakika bandı
+            Container(
+              width: double.infinity,
+              color: AppColors.danger,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.bolt, color: Colors.white, size: 18),
+                  SizedBox(width: 6),
+                  Text('FLAŞ HABER',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                          letterSpacing: 3)),
+                  SizedBox(width: 6),
+                  Icon(Icons.bolt, color: Colors.white, size: 18),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+              child: Column(
+                children: [
+                  const Text('💔', style: TextStyle(fontSize: 44)),
+                  const SizedBox(height: 10),
+                  Text('$who GRUPTAN AYRILDI!'.toUpperCase(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          height: 1.2)),
+                  const SizedBox(height: 8),
+                  const Text(
+                      'Sosyal medya çalkalanıyor — hayranlar tepkilerini art arda paylaşıyor. Takipçi ve erişim düştü.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70, fontSize: 13)),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white70,
+                        backgroundColor: Colors.transparent,
+                        side: const BorderSide(color: Colors.white30),
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Kapat'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.danger,
+                          foregroundColor: Colors.white),
+                      icon: const Icon(Icons.forum, size: 18),
+                      label: const Text('Yorumları Gör'),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => const SocialFeedScreen()));
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class NewspaperDialog extends StatelessWidget {
   final String headline;
   const NewspaperDialog({super.key, required this.headline});
@@ -6839,66 +7048,62 @@ class NewspaperDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.transparent,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Gazete görseli (assets/news/newspaper.png) — yoksa stilize kart
-          Container(
-            constraints: const BoxConstraints(maxWidth: 360),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF5F0E1),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFF3A3A3A), width: 2),
-              boxShadow: const [
-                BoxShadow(color: Colors.black54, blurRadius: 14)
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // PNG varsa üstte göster
-                _NewspaperImage(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                  child: Column(
-                    children: [
-                      const Text('THE GIRLBAND TIMES',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 18,
-                              letterSpacing: 1,
-                              color: Color(0xFF1A1A1A))),
-                      const Divider(color: Color(0xFF3A3A3A), thickness: 1.5),
-                      Text(headline.toUpperCase(),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 20,
-                              height: 1.15,
-                              color: Color(0xFF1A1A1A))),
-                      const SizedBox(height: 6),
-                      const Text(
-                          'Magazin dünyası çalkalanıyor. Detaylar 3. sayfada...',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontStyle: FontStyle.italic,
-                              fontSize: 12,
-                              color: Color(0xFF444444))),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Kapat',
-                        style: TextStyle(color: Color(0xFF1A1A1A))),
-                  ),
-                ),
-              ],
-            ),
+      child: Transform.rotate(
+        angle: -0.022, // masaya atılmış gazete hissi
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 370),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF5F0E1),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: const Color(0xFF3A3A3A), width: 2),
+            boxShadow: const [
+              BoxShadow(
+                  color: Colors.black54, blurRadius: 18, offset: Offset(0, 8))
+            ],
           ),
-        ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Manşet görseli (masthead + sahne fotoğrafı PNG içinde)
+              _NewspaperImage(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+                child: Column(
+                  children: [
+                    Text(headline.toUpperCase(),
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.baloo2(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 21,
+                            height: 1.12,
+                            color: const Color(0xFF1A1A1A))),
+                    const SizedBox(height: 4),
+                    Container(
+                        height: 2, width: 90, color: const Color(0xFF3A3A3A)),
+                    const SizedBox(height: 6),
+                    const Text(
+                        'Magazin dünyası çalkalanıyor. Detaylar 3. sayfada...',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontStyle: FontStyle.italic,
+                            fontSize: 12,
+                            color: Color(0xFF444444))),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Kapat',
+                      style: TextStyle(
+                          color: Color(0xFF1A1A1A),
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -6956,7 +7161,7 @@ class _FeedCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(ev.description!,
                   style:
-                      const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
+                      TextStyle(fontSize: 12, color: AppColors.textPrimary)),
             ],
             if (ev.resolutionChoice != null) ...[
               const SizedBox(height: 6),
@@ -6992,7 +7197,7 @@ class MembersRelationshipScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Üyeler & İlişkiler'),
       ),
       body: relAsync.when(
@@ -7000,14 +7205,19 @@ class MembersRelationshipScreen extends ConsumerWidget {
         error: (e, _) => Center(child: Text('Hata: $e')),
         data: (rel) {
           if (rel == null) {
-            return const Center(child: Text('Aktif grup yok.'));
+            return Center(
+                child: Text('Aktif grup yok.',
+                    style: TextStyle(color: AppColors.onBgSoft)));
           }
           return ListView(
             padding: const EdgeInsets.all(12),
             children: [
               // ── Şöhret sıralaması ──
-              const Text('Şöhret Sıralaması',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              Text('Şöhret Sıralaması',
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.onBgStrong)),
               const SizedBox(height: 6),
               ...rel.members.asMap().entries.map((entry) {
                 final i = entry.key;
@@ -7061,8 +7271,11 @@ class MembersRelationshipScreen extends ConsumerWidget {
               }),
 
               const SizedBox(height: 16),
-              const Text('Kimya Matrisi',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              Text('Kimya Matrisi',
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.onBgStrong)),
               const SizedBox(height: 4),
               const Text(
                   'Yeşil = dost, kırmızı = gergin. Köşegen kişinin kendisi.',
@@ -7086,15 +7299,10 @@ class MembersRelationshipScreen extends ConsumerWidget {
               width: 70,
               child: Text(label, style: const TextStyle(fontSize: 12))),
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
+            child: GameBar(
                 value: (value / 100).clamp(0.0, 1.0),
-                minHeight: 7,
-                backgroundColor: AppColors.surfaceHigh,
-                valueColor: AlwaysStoppedAnimation(color),
-              ),
-            ),
+                color: color,
+                height: 7),
           ),
           const SizedBox(width: 6),
           SizedBox(
@@ -7209,39 +7417,27 @@ class MainMenuScreen extends ConsumerWidget {
               child: Column(
                 children: [
                   const Spacer(flex: 3),
-                  // Glow'lu logo rozeti
-                  Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: AppColors.headerGradient,
-                      boxShadow: [
-                        BoxShadow(
-                            color: AppColors.primary.withAlpha(120),
-                            blurRadius: 28,
-                            offset: const Offset(0, 8)),
-                      ],
+                  // Dönen plak logosu
+                  const VinylDisc(size: 148),
+                  const SizedBox(height: 24),
+                  ShimmerSweep(
+                    child: ShaderMask(
+                      shaderCallback: (b) =>
+                          AppColors.headerGradient.createShader(b),
+                      child: Text('GIRLBAND',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .displayLarge
+                              ?.copyWith(
+                                  color: Colors.white, letterSpacing: 6)),
                     ),
-                    child: const Icon(Icons.music_note,
-                        color: Colors.white, size: 50),
                   ),
-                  const SizedBox(height: 22),
-                  ShaderMask(
-                    shaderCallback: (b) =>
-                        AppColors.headerGradient.createShader(b),
-                    child: Text('GIRLBAND',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge
-                            ?.copyWith(color: Colors.white, letterSpacing: 6)),
-                  ),
-                  const Text('MENAJER',
+                  Text('MENAJER',
                       style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.bordo,
+                          color: AppColors.onBgAccent,
                           letterSpacing: 12)),
                   const SizedBox(height: 10),
                   Text('Grubunu kur, zirveye taşı.',
@@ -7249,7 +7445,7 @@ class MainMenuScreen extends ConsumerWidget {
                       style: Theme.of(context)
                           .textTheme
                           .bodyLarge
-                          ?.copyWith(color: AppColors.textSecondary)),
+                          ?.copyWith(color: AppColors.onBgSoft)),
                   const Spacer(flex: 4),
 
                   if (hasActive) ...[
@@ -7305,6 +7501,9 @@ class MainMenuScreen extends ConsumerWidget {
                     label: const Text('Ayarlar'),
                   ),
                   const Spacer(flex: 1),
+                  Text('v1.1  •  🎤  •  iyi eğlenceler!',
+                      style:
+                          TextStyle(fontSize: 11, color: AppColors.onBgSoft)),
                   const SizedBox(height: 12),
                 ],
               ),
@@ -7347,12 +7546,12 @@ class MainMenuScreen extends ConsumerWidget {
             ),
             const SizedBox(width: 14),
             Text(label,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink)),
             const Spacer(),
-            const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+            Icon(Icons.chevron_right, color: AppColors.textSecondary),
           ],
         ),
       ),
@@ -7474,30 +7673,54 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sound = ref.watch(soundEnabledProvider);
+    final dark = ref.watch(darkThemeProvider);
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Ayarlar'),
       ),
       body: ListView(
+        padding: const EdgeInsets.all(12),
         children: [
-          SwitchListTile(
-            value: sound,
-            onChanged: (v) =>
-                ref.read(soundEnabledProvider.notifier).state = v,
-            secondary: const Icon(Icons.volume_up),
-            title: const Text('Ses'),
-            subtitle: const Text('(Yakında — şu an placeholder)'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  value: dark,
+                  onChanged: (v) async {
+                    AppColors.dark = v;
+                    ref.read(darkThemeProvider.notifier).state = v;
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setBool('darkTheme', v);
+                  },
+                  secondary: Icon(dark ? Icons.dark_mode : Icons.light_mode,
+                      color: AppColors.primary),
+                  title: const Text('Koyu Tema'),
+                  subtitle: const Text('Gece sahnesi görünümü'),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  value: sound,
+                  onChanged: (v) =>
+                      ref.read(soundEnabledProvider.notifier).state = v,
+                  secondary:
+                      const Icon(Icons.volume_up, color: AppColors.primary),
+                  title: const Text('Efekt Sesleri'),
+                ),
+              ],
+            ),
           ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.delete_forever, color: Colors.red),
-            title: const Text('Tüm Veriyi Sıfırla',
-                style: TextStyle(color: Colors.red)),
-            subtitle: const Text(
-                'Tüm kariyerler, idoller ve geçmiş silinir. Geri alınamaz.'),
-            onTap: () => _confirmReset(context, ref),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.delete_forever, color: Colors.red),
+              title: const Text('Tüm Veriyi Sıfırla',
+                  style: TextStyle(color: Colors.red)),
+              subtitle: const Text(
+                  'Tüm kariyerler, idoller ve geçmiş silinir. Geri alınamaz.'),
+              onTap: () => _confirmReset(context, ref),
+            ),
           ),
         ],
       ),
@@ -7553,7 +7776,7 @@ class CareerHistoryScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Kariyer Geçmişi'),
       ),
       body: histAsync.when(
@@ -7683,7 +7906,7 @@ class CareerDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: Text(history.groupName ?? 'Kariyer #${history.careerNumber}'),
       ),
       body: detail.when(
@@ -7719,7 +7942,7 @@ class CareerDetailScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 2),
                       Text('Ajans: ${history.agencyName ?? "—"}',
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: AppColors.textSecondary)),
                       const Divider(height: 18),
                       Wrap(
@@ -7817,7 +8040,7 @@ class CareerDetailScreen extends ConsumerWidget {
                 fontWeight: FontWeight.w900,
                 color: AppColors.primary)),
         Text(label,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 11, color: AppColors.textSecondary)),
       ],
     );
@@ -7843,7 +8066,7 @@ class SquadManagementScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.primary,
-        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
+        flexibleSpace: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Kadro Yönetimi'),
       ),
       body: dashAsync.when(
@@ -7851,7 +8074,9 @@ class SquadManagementScreen extends ConsumerWidget {
         error: (e, _) => Center(child: Text('Hata: $e')),
         data: (dash) {
           if (dash == null || career == null) {
-            return const Center(child: Text('Aktif grup yok.'));
+            return Center(
+                child: Text('Aktif grup yok.',
+                    style: TextStyle(color: AppColors.onBgSoft)));
           }
           final members = dash.members;
           final bench = benchAsync.value ?? [];
@@ -7866,8 +8091,10 @@ class SquadManagementScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(12),
             children: [
               Text('Aktif Üyeler (${members.length}/$maxGroupSize)',
-                  style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.onBgStrong)),
               const SizedBox(height: 4),
               const Text('En az 3 üye olmalı. Yedeğe alınan idol şirkette kalır.',
                   style: TextStyle(fontSize: 12, color: Colors.grey)),
@@ -7920,8 +8147,10 @@ class SquadManagementScreen extends ConsumerWidget {
 
               const SizedBox(height: 16),
               Text('Yedek İdoller (${bench.length})',
-                  style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.onBgStrong)),
               const SizedBox(height: 4),
               const Text('Şirkette olup grupta olmayan idoller.',
                   style: TextStyle(fontSize: 12, color: Colors.grey)),

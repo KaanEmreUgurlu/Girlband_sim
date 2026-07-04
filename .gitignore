@@ -43,3 +43,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# İmza anahtarları — ASLA repoya girmesin (Play Store yükleme anahtarı)
+/android/key.properties
+/android/upload-keystore.jks
+/android/keystore_password.txt
+*.jks
+*.keystore

@@ -510,6 +510,38 @@ class GroupManager {
           impactValue: Value(-followerLoss),
           resolved: const Value(true),
         ));
+    await _insertDepartureBuzz(careerId, g.fandomName ?? 'Hayranlar', name);
+  }
+
+  /// Ayrılık sonrası sosyal medya tepkileri (akışa düşer, FLAŞ HABER
+  /// popup'ındaki "Yorumları Gör" butonu buraya götürür).
+  Future<void> _insertDepartureBuzz(
+      int careerId, String fandom, String name) async {
+    final career = await (db.select(db.playerCareers)
+          ..where((t) => t.id.equals(careerId)))
+        .getSingleOrNull();
+    if (career == null) return;
+    final absWeek = (career.currentYear - 1) * 48 +
+        (career.currentMonth - 1) * 4 +
+        career.currentWeek;
+    final posts = <(String, String, String, String)>[
+      // (tip, isim, emoji, içerik)
+      ('fan', fandom, '😭', '$name gerçekten ayrıldı mı?? Ağlıyorum, bu grup onsuz düşünülemez 💔'),
+      ('fan', fandom, '😡', 'Yönetim bu işi nasıl bu noktaya getirdi? $name\'i kaybettik, birinin hesap vermesi lazım!'),
+      ('hater', 'PopKulis', '🍵', 'Bombayı patlatalım: $name grubu terk etti. Perde arkası karışıkmış diyorlar… 👀'),
+      ('fan', fandom, '🕯️', '$name\'siz ilk gün. Ne dinlesem onun sesi geliyor kulağıma…'),
+    ]..shuffle();
+    for (final p in posts.take(3)) {
+      await db.into(db.socialPosts).insert(SocialPostsCompanion.insert(
+            careerId: careerId,
+            absWeek: absWeek,
+            postType: p.$1,
+            displayName: p.$2,
+            handle: '@${p.$2.toLowerCase().replaceAll(' ', '_')}',
+            content: p.$4,
+            avatarEmoji: p.$3,
+          ));
+    }
   }
 
   static String _fmtK(int n) {
@@ -633,16 +665,16 @@ class GroupManager {
     if (_awardRng.nextDouble() > 0.35) return null;
 
     final candidates = <String>[];
-    if (g.socialFollowers >= 50000) candidates.add('🚀 Ayın Çıkış Yapan Grubu');
-    if (g.scandalHeat >= 40) candidates.add('🌶️ Ayın En Çok Konuşulanı');
-    if (g.reputation >= 60) candidates.add('✨ Ayın Saygın Grubu');
-    if (g.fandomLoyalty >= 60) candidates.add('💜 En Sadık Fandom Ödülü');
+    if (g.socialFollowers >= 50000) candidates.add('🚀 Ayın Yükselen Grubu');
+    if (g.scandalHeat >= 40) candidates.add('🌶️ Ayın Gündem Ödülü');
+    if (g.reputation >= 60) candidates.add('✨ Eleştirmenlerin Seçimi');
+    if (g.fandomLoyalty >= 60) candidates.add('💜 Yılın Fandomu Ödülü');
     candidates.addAll([
-      '🎤 Ayın Karaoke Şampiyonu',
-      '📸 En Çok Selfie Çeken Grup',
-      '🍕 Stüdyoda En Çok Pizza Yiyen Grup',
-      '😴 En Çok Uyuyakalan Idol Grubu',
-      '🎁 Ayın Sürpriz Ödülü',
+      '🎤 En İyi Canlı Performans',
+      '📀 Ayın Dijital Satış Ödülü',
+      '🎬 En İyi Müzik Videosu',
+      '📻 Radyoların Seçimi',
+      '🌟 Ayın Sahne Işığı Ödülü',
     ]);
     final title = candidates[_awardRng.nextInt(candidates.length)];
 

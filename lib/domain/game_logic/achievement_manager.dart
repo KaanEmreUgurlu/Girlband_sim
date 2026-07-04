@@ -26,7 +26,31 @@ class AchievementManager {
     ('rep_max', 'Efsane İtibar (90+) ✨'),
     ('full_squad', 'Tam Kadro (6) 👯'),
     ('megastar', 'Megastar Düeti 🌟'),
+    ('song_1m', 'Tek Şarkıda 1M Stream 🎯'),
+    // ── EPİK seri (uzun soluklu; ana hedefe DAHİL DEĞİL) ──
+    ('streams_5m', '5 Milyon Stream 💿'),
+    ('streams_10m', '10 Milyon Stream 🌠'),
+    ('streams_20m', '20 Milyon Stream 🎆'),
+    ('streams_50m', '50 Milyon Stream 👑'),
+    ('streams_100m', '100 Milyon Stream 🪐'),
+    ('song_5m', 'Tek Şarkıda 5M Stream 💎'),
+    ('chart_marathon', 'Liste Maratonu — 3 Ay Listede 🏃‍♀️'),
   ];
+
+  /// Ana hedefe (Koleksiyoncu = tüm ÇEKİRDEK başarımlar) dahil OLMAYAN
+  /// uzun soluklu başarımlar. Koleksiyoncu bunlarsız da açılır.
+  static const Set<String> epicKeys = {
+    'streams_5m',
+    'streams_10m',
+    'streams_20m',
+    'streams_50m',
+    'streams_100m',
+    'song_5m',
+    'chart_marathon',
+  };
+
+  /// Koleksiyoncu için gereken çekirdek başarım sayısı.
+  static int get coreCount => defs.length - epicKeys.length;
 
   static String titleOf(String key) =>
       defs.firstWhere((d) => d.$1 == key, orElse: () => (key, key)).$2;
@@ -83,10 +107,28 @@ class AchievementManager {
             ..where((t) => t.groupId.equals(group.id)))
           .get();
       if (songs.isNotEmpty) unlocked.add('first_song');
-      // Toplam stream 1M
+      // Toplam stream kilometre taşları
       final totalStreams =
           songs.fold<int>(0, (s, x) => s + x.totalStreams);
       if (totalStreams >= 1000000) unlocked.add('streams_1m');
+      if (totalStreams >= 5000000) unlocked.add('streams_5m');
+      if (totalStreams >= 10000000) unlocked.add('streams_10m');
+      if (totalStreams >= 20000000) unlocked.add('streams_20m');
+      if (totalStreams >= 50000000) unlocked.add('streams_50m');
+      if (totalStreams >= 100000000) unlocked.add('streams_100m');
+      // Tek şarkı stream başarıları
+      if (songs.any((s) => s.totalStreams >= 1000000)) {
+        unlocked.add('song_1m');
+      }
+      if (songs.any((s) => s.totalStreams >= 5000000)) {
+        unlocked.add('song_5m');
+      }
+      // Liste maratonu: bir şarkı 3+ aydır hâlâ listede
+      if (songs.any((s) =>
+          s.currentChartPosition != null &&
+          absMonth - s.releaseMonth >= 3)) {
+        unlocked.add('chart_marathon');
+      }
       if (songs.any((s) => (s.peakChartPosition ?? 99) <= 10)) {
         unlocked.add('first_hit');
       }

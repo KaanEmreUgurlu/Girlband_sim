@@ -12,7 +12,7 @@ class GlobalAchievementManager {
   // (key, başlık, açıklama)
   static const List<(String, String, String)> defs = [
     ('completionist', 'Koleksiyoncu 🏅',
-        'Bir kariyerde TÜM kariyer başarımlarını aç (ana hedef).'),
+        'Bir kariyerde tüm çekirdek başarımları aç (ana hedef — epik seri hariç).'),
     ('manifesto_slayer', 'Manifesto Avcısı ⚔️',
         'Erişimde Manifesto\'yu geç.'),
     ('flawless', 'Kusursuz Kariyer 💎',
@@ -116,10 +116,14 @@ class GlobalAchievementManager {
       }
     }
 
-    // Koleksiyoncu: bu kariyerde tüm kariyer başarımları açıldı mı?
+    // Koleksiyoncu: bu kariyerde tüm ÇEKİRDEK başarımlar açıldı mı?
+    // (Epik seri — 100M stream vb. — ana hedefe dahil değil.)
     final careerAch =
         await AchievementManager(db).getForCareer(careerId);
-    if (careerAch.length >= AchievementManager.defs.length) {
+    final coreUnlocked = careerAch
+        .where((a) => !AchievementManager.epicKeys.contains(a.achKey))
+        .length;
+    if (coreUnlocked >= AchievementManager.coreCount) {
       await tryUnlock('completionist');
 
       // Zorluk moduna göre "modu bitir" başarımı + üçü tamamsa "tüm modlar"

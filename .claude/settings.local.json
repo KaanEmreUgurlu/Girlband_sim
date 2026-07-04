@@ -16,7 +16,21 @@
       "PowerShell(flutter analyze --no-fatal-infos 2>&1)",
       "PowerShell(flutter build apk --debug 2>&1)",
       "PowerShell(flutter build apk --release 2>&1)",
-      "PowerShell($f = \"build\\\\app\\\\outputs\\\\flutter-apk\\\\app-release.apk\"; $i = Get-Item $f; \"Dosya: $\\($i.FullName\\)\"; \"Boyut: {0:N1} MB\" -f \\($i.Length/1MB\\); \"Tarih: $\\($i.LastWriteTime\\)\")"
+      "PowerShell($f = \"build\\\\app\\\\outputs\\\\flutter-apk\\\\app-release.apk\"; $i = Get-Item $f; \"Dosya: $\\($i.FullName\\)\"; \"Boyut: {0:N1} MB\" -f \\($i.Length/1MB\\); \"Tarih: $\\($i.LastWriteTime\\)\")",
+      "PowerShell(python --version)",
+      "PowerShell(python -c \"import PIL; print\\('PIL', PIL.__version__\\)\")",
+      "PowerShell(pip install pillow 2>&1)",
+      "PowerShell(python -c \"import PIL; print\\('PIL OK', PIL.__version__\\)\")",
+      "PowerShell(New-Item -ItemType Directory -Force \"assets\\\\icon\")",
+      "PowerShell(python \"C:\\\\Users\\\\kaane\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--FlutterProjects-GirlbandSim-girlband-sim\\\\3efa3bd2-3b0a-4390-a56a-3f3c7ab9f702\\\\scratchpad\\\\gen_assets.py\")",
+      "PowerShell(flutter pub get 2>&1)",
+      "PowerShell(dart run flutter_launcher_icons 2>&1)",
+      "PowerShell(python \"C:\\\\Users\\\\kaane\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--FlutterProjects-GirlbandSim-girlband-sim\\\\3efa3bd2-3b0a-4390-a56a-3f3c7ab9f702\\\\scratchpad\\\\gen_splash.py\")",
+      "Bash(grep -nE \"'[^']*\\\\\\([^\\)]{8,}\\\\\\)[^']*'\" lib/main.dart)",
+      "PowerShell($pw = -join \\(\\(48..57\\)+\\(65..90\\)+\\(97..122\\) | Get-Random -Count 24 | ForEach-Object {[char]$_}\\); $pw | Out-File -Encoding ascii \"android\\\\keystore_password.txt\"; & \"C:\\\\Program Files\\\\Android\\\\Android Studio\\\\jbr\\\\bin\\\\keytool.exe\" -genkeypair -v -keystore \"android\\\\upload-keystore.jks\" -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -alias upload -dname \"CN=Kaan Emre Ugurlu, O=Girlband Menajer, C=TR\" -storepass $pw -keypass $pw 2>&1 | Select-Object -Last 4; \"KEYSTORE OLUSTU\")",
+      "PowerShell(flutter build appbundle --release 2>&1)",
+      "PowerShell(& \"C:\\\\Program Files\\\\Android\\\\Android Studio\\\\jbr\\\\bin\\\\keytool.exe\" -printcert -jarfile \"build\\\\app\\\\outputs\\\\bundle\\\\release\\\\app-release.aab\" 2>&1)",
+      "PowerShell(python \"C:\\\\Users\\\\kaane\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--FlutterProjects-GirlbandSim-girlband-sim\\\\3efa3bd2-3b0a-4390-a56a-3f3c7ab9f702\\\\scratchpad\\\\fix_consts.py\")"
     ]
   }
 }

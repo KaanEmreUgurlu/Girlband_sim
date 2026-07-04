@@ -8,14 +8,28 @@ import 'package:google_fonts/google_fonts.dart';
 class AppColors {
   AppColors._();
 
-  // ── Zemin & yüzeyler ──
-  static const background = Color(0xFFF1E3F0); // belirgin mor-lavanta zemin
-  static const surface = Color(0xFFFFFFFF); // beyaz kart
-  static const surfaceHigh = Color(0xFFF4E7F0); // ikincil açık mor yüzey
-  static const border = Color(0xFFEAD3E2); // ince kart kenarı
-  static const ink = Color(0xFF2E1226); // koyu bordo-aubergine (metin/çerçeve)
+  /// Koyu tema aktif mi? Ayarlar'dan değişir (darkThemeProvider ile senkron).
+  /// TAM koyu tema: zemin + kartlar + dialog/sheet yüzeyleri + metinler.
+  /// MaterialApp key'i tema değişince ağacı yeniden kurar → getterlar tazelenir.
+  static bool dark = false;
 
-  // ── Marka vurguları (bordo + mor + altın) ──
+  // ── Zemin & yüzeyler (temaya göre) ──
+  static Color get background =>
+      dark ? const Color(0xFF1D0E23) : const Color(0xFFF1E3F0);
+  static Color get surface =>
+      dark ? const Color(0xFF2D1733) : const Color(0xFFFFFFFF); // kart
+  static Color get surfaceHigh =>
+      dark ? const Color(0xFF3E2246) : const Color(0xFFF4E7F0);
+  static Color get border =>
+      dark ? const Color(0xFF503058) : const Color(0xFFEAD3E2);
+  // ink = yüzey üstü ana metin/çerçeve rengi (koyuda açığa döner)
+  static Color get ink =>
+      dark ? const Color(0xFFF4EAF6) : const Color(0xFF2E1226);
+  /// HER ZAMAN koyu mürekkep — altın zemin gibi açık vurgular üstündeki
+  /// metinler için (tab hapı, Hafta butonu). Temayla DEĞİŞMEZ.
+  static const inkAlways = Color(0xFF2E1226);
+
+  // ── Marka vurguları (bordo + mor + altın) — iki temada aynı ──
   static const bordo = Color(0xFF7C1F46); // derin şarap bordosu
   static const primary = Color(0xFF7E2A9C); // zengin orkide-mor
   static const secondary = Color(0xFFE5447F); // gül-magenta vurgu
@@ -23,9 +37,15 @@ class AppColors {
   static const accentCyan = Color(0xFF21B5C4);
   static const gold = Color(0xFFF2B544); // altın (premium/legendary)
 
-  // ── Metin ──
-  static const textPrimary = Color(0xFF2E1226);
-  static const textSecondary = Color(0xFF8A6E81);
+  // ── Metin (temaya göre) — koyuda BELİRGİN açık ──
+  static Color get textPrimary =>
+      dark ? const Color(0xFFF8F1FA) : const Color(0xFF2E1226);
+  static Color get textSecondary =>
+      dark ? const Color(0xFFD6C2DF) : const Color(0xFF8A6E81);
+
+  /// Buton/link metin rengi — koyuda parlak orkide (koyu mor okunmuyor).
+  static Color get action =>
+      dark ? const Color(0xFFE0A9EF) : primary;
 
   // ── Rarity ──
   static const rarityCommon = Color(0xFF9AA3AF);
@@ -39,12 +59,19 @@ class AppColors {
   static const warning = Color(0xFFF2B544);
 
   // ── Gradyanlar ──
-  // Başlık/appbar gradyanı: bordo → mor → orkide
-  static const headerGradient = LinearGradient(
+  // Başlık/appbar gradyanı: bordo → mor → orkide (koyuda derin kadife tonlar)
+  static const _headerGradientLight = LinearGradient(
     colors: [Color(0xFF6E1838), Color(0xFF8C2470), primary],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
+  static const _headerGradientDark = LinearGradient(
+    colors: [Color(0xFF43102A), Color(0xFF521743), Color(0xFF48155C)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+  static LinearGradient get headerGradient =>
+      dark ? _headerGradientDark : _headerGradientLight;
   // Birincil buton gradyanı: mor → magenta
   static const buttonGradient = LinearGradient(
     colors: [primary, secondary],
@@ -58,7 +85,7 @@ class AppColors {
     end: Alignment.bottomRight,
   );
   // Zemin gradyanı — AÇIK mor-blush sahne (beyaz kartlar üstte "yüzer")
-  static const bgGradient = LinearGradient(
+  static const _bgGradientLight = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
@@ -69,6 +96,25 @@ class AppColors {
     ],
     stops: [0.0, 0.4, 0.7, 1.0],
   );
+  // KOYU tema zemini — gece sahnesi: koyu bordo → şarap moru → zifiri
+  static const _bgGradientDark = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [
+      Color(0xFF23040F), // koyu bordo-siyah
+      Color(0xFF41103F), // şarap moru
+      Color(0xFF2A0A33), // koyu mor
+      Color(0xFF10020F), // zifiri
+    ],
+    stops: [0.0, 0.42, 0.72, 1.0],
+  );
+  static LinearGradient get bgGradient =>
+      dark ? _bgGradientDark : _bgGradientLight;
+
+  // ── Zemin ÜSTÜNDEKİ gevşek metinler (kart dışı) — temaya göre değişir ──
+  static Color get onBgStrong => dark ? Colors.white : textPrimary;
+  static Color get onBgSoft => dark ? const Color(0xFFDCC9E4) : textSecondary;
+  static Color get onBgAccent => dark ? gold : bordo;
 }
 
 class AppTheme {
@@ -92,7 +138,7 @@ class AppTheme {
         shadowColor: AppColors.primary.withAlpha(40),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppColors.border, width: 1.5),
+          side: BorderSide(color: AppColors.border, width: 1.5),
         ),
       ),
       textTheme: GoogleFonts.baloo2TextTheme(base.textTheme).copyWith(
@@ -118,9 +164,9 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primary,
+          foregroundColor: AppColors.action,
           backgroundColor: AppColors.surface,
-          side: const BorderSide(color: AppColors.primary, width: 2),
+          side: BorderSide(color: AppColors.action, width: 2),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: GoogleFonts.baloo2(fontSize: 14, fontWeight: FontWeight.w600),
@@ -128,7 +174,7 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.primary,
+          foregroundColor: AppColors.action,
           textStyle: GoogleFonts.baloo2(fontWeight: FontWeight.w600),
         ),
       ),
@@ -142,7 +188,7 @@ class AppTheme {
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.ink,
+        backgroundColor: AppColors.inkAlways,
         contentTextStyle: GoogleFonts.baloo2(color: Colors.white, fontWeight: FontWeight.w500),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -155,14 +201,15 @@ class AppTheme {
         contentTextStyle: GoogleFonts.baloo2(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.ink, height: 1.4),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: AppColors.border, width: 1.5),
+          side: BorderSide(color: AppColors.border, width: 1.5),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
       ),
-      dividerTheme: const DividerThemeData(color: AppColors.border, thickness: 1.5),
+      dividerTheme:
+          DividerThemeData(color: AppColors.border, thickness: 1.5),
       progressIndicatorTheme:
           const ProgressIndicatorThemeData(color: AppColors.primary),
       tabBarTheme: TabBarThemeData(
@@ -176,7 +223,7 @@ class AppTheme {
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: AppColors.surfaceHigh,
         selectedColor: AppColors.primary.withAlpha(40),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
         labelStyle: GoogleFonts.baloo2(fontWeight: FontWeight.w600, color: AppColors.ink),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
