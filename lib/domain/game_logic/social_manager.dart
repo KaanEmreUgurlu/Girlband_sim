@@ -19,8 +19,8 @@ class SocialManager {
 
   Future<({String name, String? img})> _randomMember(int groupId) async {
     final rows = await (db.select(db.groupMembers).join([
-      innerJoin(db.playerIdols,
-          db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+      innerJoin(
+          db.playerIdols, db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
       innerJoin(db.generatedCharacters,
           db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
     ])
@@ -77,10 +77,18 @@ class SocialManager {
     if (g == null) return null;
     final absWeek = await _absWeek(careerId);
     final fan = g.fandomName ?? '${g.groupName} Fanları';
-    await _insert(careerId, absWeek, 'member', g.groupName,
+    await _insert(
+        careerId,
+        absWeek,
+        'member',
+        g.groupName,
         'BUGÜN RESMEN DEBÜT! 🎉 Bu yolculuk $fan ile başlıyor, hazır mısınız? 💫',
         '🎤');
-    await _insert(careerId, absWeek, 'fan', fan,
+    await _insert(
+        careerId,
+        absWeek,
+        'fan',
+        fan,
         '${g.groupName} DEBÜT YAPTI!! 😭🎉 yıllardır bu anı bekliyordum #${g.groupName}',
         '💜');
     return '🎉 ${g.groupName} resmen debüt yaptı! Sosyal medya çalkalanıyor.';
@@ -96,8 +104,8 @@ class SocialManager {
     if (group == null) return;
 
     final memberRows = await (db.select(db.groupMembers).join([
-      innerJoin(db.playerIdols,
-          db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+      innerJoin(
+          db.playerIdols, db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
       innerJoin(db.generatedCharacters,
           db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
     ])
@@ -109,8 +117,7 @@ class SocialManager {
         .toList();
     final rival = await GroupManager(db).rivalStatusAt(absMonth);
 
-    final posts =
-        _build(group, names, rival.name, absWeek, careerId, absWeek);
+    final posts = _build(group, names, rival.name, absWeek, careerId, absWeek);
     for (final p in posts) {
       await db.into(db.socialPosts).insert(p);
     }
@@ -118,7 +125,8 @@ class SocialManager {
 
   List<SocialPostsCompanion> _build(Group g, List<String> memberNames,
       String rivalName, int seed, int careerId, int absWeek) {
-    final rng = Random(seed);
+    // Kariyer id'si de katılır → her kariyer aynı gönderileri görmez
+    final rng = Random(seed + careerId * 7919);
     final grup = g.groupName;
     final fan = g.fandomName ?? '$grup Fanları';
     final uye = memberNames.isEmpty
@@ -177,8 +185,8 @@ class SocialManager {
             'Sahne öncesi heyecan bambaşka, iyi ki bu yoldayım ✨',
           ]);
 
-    SocialPostsCompanion p(String type, String name, String handle,
-            String text, String emoji) =>
+    SocialPostsCompanion p(String type, String name, String handle, String text,
+            String emoji) =>
         SocialPostsCompanion.insert(
           careerId: careerId,
           absWeek: absWeek,

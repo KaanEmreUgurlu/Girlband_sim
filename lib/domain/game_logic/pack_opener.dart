@@ -16,7 +16,9 @@ class PackOpener {
 
   Future<PlayerIdol?> openBasicPack(PlayerCareer activeCareer) async {
     // 1. Aktif kariyere ait PackPoolItems'ı getir
-    final poolItems = await db.select(db.packPoolItems).get(); // Gelişmiş versiyonda where packId = 1 eklenecek
+    final poolItems = await db
+        .select(db.packPoolItems)
+        .get(); // Gelişmiş versiyonda where packId = 1 eklenecek
     if (poolItems.isEmpty) return null;
 
     // 2. Rastgele kart seç (RNG)
@@ -35,11 +37,11 @@ class PackOpener {
 
     // 3. Çekilen karakteri oyuncunun envanterine ekle
     return await db.into(db.playerIdols).insertReturning(
-      PlayerIdolsCompanion.insert(
-        careerId: activeCareer.id,
-        characterId: selectedCharId,
-        recruitedMonth: activeCareer.currentMonth,
-      ),
-    );
+          PlayerIdolsCompanion.insert(
+            careerId: activeCareer.id,
+            characterId: selectedCharId,
+            recruitedMonth: activeCareer.currentMonth,
+          ),
+        );
   }
 }

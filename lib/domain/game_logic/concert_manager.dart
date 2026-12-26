@@ -2,6 +2,7 @@
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 import 'group_manager.dart';
+import 'achievement_manager.dart';
 import 'global_achievement_manager.dart';
 import 'ledger.dart';
 
@@ -44,7 +45,8 @@ class ConcertManager {
         fatigue: 13,
         followerGate: 150000,
         cost: 14000,
-        blurb: 'Orta ölçek (150K takipçi). Gider yüksek; itibar düşükse zarar edebilirsin.'),
+        blurb:
+            'Orta ölçek (150K takipçi). Gider yüksek; itibar düşükse zarar edebilirsin.'),
     ConcertSize(
         key: 'arena',
         label: 'Arena Şovu',
@@ -54,7 +56,8 @@ class ConcertManager {
         fatigue: 22,
         followerGate: 1000000,
         cost: 60000,
-        blurb: 'Dev prodüksiyon (1M takipçi). Büyük gider; sadece büyük gruplar kâr eder.'),
+        blurb:
+            'Dev prodüksiyon (1M takipçi). Büyük gider; sadece büyük gruplar kâr eder.'),
   ];
 
   // ── Uygunluk ────────────────────────────────────────────────────────────────
@@ -86,7 +89,7 @@ class ConcertManager {
 
   // ── Konser ──────────────────────────────────────────────────────────────────
   Future<ConcertResult> holdConcert(int careerId, int month,
-      {ConcertSize? size}) async {
+      {ConcertSize? size, double bonus = 0, bool dryRun = false}) async {
     final sz = size ?? concertSizes[1]; // varsayılan: salon
     final group = await _activeGroup(careerId);
     if (group == null) {
@@ -98,7 +101,8 @@ class ConcertManager {
     }
     if (group.lastConcertMonth != null && month <= group.lastConcertMonth!) {
       return const ConcertResult(
-          success: false, message: 'Bu ay zaten konser verdin. Gelecek ay tekrar dene.');
+          success: false,
+          message: 'Bu ay zaten konser verdin. Gelecek ay tekrar dene.');
     }
     if (group.socialFollowers < sz.followerGate) {
       return ConcertResult(
@@ -122,6 +126,9 @@ class ConcertManager {
               '${sz.label} için $prodCost₺ prodüksiyon gideri gerekiyor (kasanda $wallet₺ var).');
     }
 
+    // Ritim oyunundan önce: şartlar uygun mu, hiçbir şey yazmadan bak
+    if (dryRun) return const ConcertResult(success: true, message: '');
+
     final repMult = 0.7 + group.reputation / 150.0;
     // Fandom sadakati bilet gelirini etkiler (0.7 → 1.37)
     final fanMult = 0.7 + group.fandomLoyalty / 150.0;
@@ -131,13 +138,14 @@ class ConcertManager {
         : group.scandalHeat >= 50
             ? 0.7
             : 1.0;
-    int gross = (1000 +
-            group.socialFollowers * 0.05 +
-            group.totalPopularity * 0.0025)
-        .round();
+    int gross =
+        (1000 + group.socialFollowers * 0.05 + group.totalPopularity * 0.0025)
+            .round();
     gross = (gross * repMult * fanMult * scandalMult * sz.incomeMult)
         .round()
         .clamp(0, 700000);
+    // Ritim oyunu katkısı (en fazla %15)
+    gross = (gross * (1 + bonus.clamp(0.0, 0.15))).round();
     final net = gross - prodCost;
 
     // Popülarite kazancı rakibe yaklaştıkça azalır
@@ -149,7 +157,8 @@ class ConcertManager {
     await _addMoney(careerId, -prodCost);
     await _addMoney(careerId, gross);
     await Ledger.record(db, careerId, 'concert', '${sz.label} hasılatı', gross);
-    await Ledger.record(db, careerId, 'concert', '${sz.label} gideri', -prodCost);
+    await Ledger.record(
+        db, careerId, 'concert', '${sz.label} gideri', -prodCost);
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
       GroupsCompanion(
         totalPopularity: Value(group.totalPopularity + popGain),
@@ -163,7 +172,11 @@ class ConcertManager {
 
     final netStr = net >= 0 ? '+$net₺' : '$net₺ (ZARAR)';
     final dispMonth = ((month - 1) % 12) + 1;
-    await _logEvent(careerId, group.id, dispMonth, 'concert',
+    await _logEvent(
+        careerId,
+        group.id,
+        dispMonth,
+        'concert',
         '${sz.label} Verildi! ${sz.emoji}',
         'Hasılat $gross₺ - Gider $prodCost₺ = Net $netStr. Erişim +${_fmt(popGain)}');
 
@@ -254,10 +267,9 @@ class ConcertManager {
             ? 0.7
             : 1.0;
     // Şehir başına hasılat
-    int perCity = (2500 +
-            group.socialFollowers * 0.04 +
-            group.totalPopularity * 0.0025)
-        .round();
+    int perCity =
+        (2500 + group.socialFollowers * 0.04 + group.totalPopularity * 0.0025)
+            .round();
     int gross = (perCity * tp.cities * repMult * fanMult * scandalMult)
         .round()
         .clamp(0, 1800000);
@@ -274,6 +286,11 @@ class ConcertManager {
     await Ledger.record(db, careerId, 'tour', '${tp.label} gideri', -prodCost);
     if (tp.key == 'dunya') {
       await GlobalAchievementManager(db).unlock('world_tour');
+      final career = await (db.select(db.playerCareers)
+            ..where((t) => t.id.equals(careerId)))
+          .getSingle();
+      await AchievementManager(db).unlockOne(careerId, 'world_tour',
+          (career.currentYear - 1) * 12 + career.currentMonth);
     }
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
       GroupsCompanion(
@@ -289,7 +306,11 @@ class ConcertManager {
 
     final netStr = net >= 0 ? '+$net₺' : '$net₺ (ZARAR)';
     final dispMonth = ((month - 1) % 12) + 1;
-    await _logEvent(careerId, group.id, dispMonth, 'tour',
+    await _logEvent(
+        careerId,
+        group.id,
+        dispMonth,
+        'tour',
         '${tp.label} Tamamlandı! ${tp.emoji}',
         '${tp.cities} şehir gezdiniz. Hasılat $gross₺ - Gider $prodCost₺ = Net $netStr. Erişim +${_fmt(popGain)}.');
 
@@ -304,8 +325,8 @@ class ConcertManager {
   // ── Yardımcılar ─────────────────────────────────────────────────────────────
   Future<Group?> _activeGroup(int careerId) {
     return (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
   }

@@ -8,8 +8,9 @@ class AchievementManager {
   final AppDatabase db;
   AchievementManager(this.db);
 
-  // (key, başlık)
-  static const List<(String, String)> defs = [
+  // ÇEKİRDEK başarımlar (key, başlık) — "Koleksiyoncu" (ana hedef) bunların
+  // TAMAMINI ister. Yeni eklenen bonus başarımlar ana hedefi kilitlemez.
+  static const List<(String, String)> coreDefs = [
     ('first_song', 'İlk Single 🎵'),
     ('first_hit', 'İlk Hit — Top 10 🔟'),
     ('mega_hit', 'Mega Hit — #1 🚀'),
@@ -26,38 +27,46 @@ class AchievementManager {
     ('rep_max', 'Efsane İtibar (90+) ✨'),
     ('full_squad', 'Tam Kadro (6) 👯'),
     ('megastar', 'Megastar Düeti 🌟'),
-    ('song_1m', 'Tek Şarkıda 1M Stream 🎯'),
-    // ── EPİK seri (uzun soluklu; ana hedefe DAHİL DEĞİL) ──
-    ('streams_5m', '5 Milyon Stream 💿'),
-    ('streams_10m', '10 Milyon Stream 🌠'),
-    ('streams_20m', '20 Milyon Stream 🎆'),
-    ('streams_50m', '50 Milyon Stream 👑'),
-    ('streams_100m', '100 Milyon Stream 🪐'),
-    ('song_5m', 'Tek Şarkıda 5M Stream 💎'),
-    ('chart_marathon', 'Liste Maratonu — 3 Ay Listede 🏃‍♀️'),
   ];
 
-  /// Ana hedefe (Koleksiyoncu = tüm ÇEKİRDEK başarımlar) dahil OLMAYAN
-  /// uzun soluklu başarımlar. Koleksiyoncu bunlarsız da açılır.
-  static const Set<String> epicKeys = {
-    'streams_5m',
-    'streams_10m',
-    'streams_20m',
-    'streams_50m',
-    'streams_100m',
-    'song_5m',
-    'chart_marathon',
-  };
+  // BONUS başarımlar — vitrine eklenir ama ana hedefi (Koleksiyoncu) kilitlemez.
+  static const List<(String, String)> bonusDefs = [
+    // Toplam stream kilometre taşları (1M çekirdekte; 5M→50M bonus)
+    ('streams_5m', '5 Milyon Stream 🎧'),
+    ('streams_10m', '10 Milyon Stream 🎧'),
+    ('streams_20m', '20 Milyon Stream 🎧'),
+    ('streams_30m', '30 Milyon Stream 🎧'),
+    ('streams_40m', '40 Milyon Stream 🎧'),
+    ('streams_50m', '50 Milyon Stream 👑'),
+    // Tek şarkıda stream kilometre taşları
+    ('song_1m', 'Tek Şarkı 1M Stream 🔂'),
+    ('song_2m', 'Tek Şarkı 2M Stream 🔂'),
+    ('song_5m', 'Tek Şarkı 5M Stream 💎'),
+    // Liste uzun ömürlülüğü
+    ('chart_marathon', '3 Ay Listede 📅'),
+    // İşbirlikleri
+    ('five_feats', '5 Feat Yaptın 🤝'),
+    // Eski "genel başarımlar"dan taşınanlar
+    ('tycoon', 'Para Babası: 1.000.000₺ Kasa 💰'),
+    ('chart_five', 'Liste İmparatoru: Listede 5 Hit 👑'),
+    ('beloved', 'Tapılan Grup: Sadakat 100 💜'),
+    ('world_tour', 'Dünya Yıldızı: Dünya Turu ✈️'),
+    ('flawless', 'Kusursuz: Kayıpsız Zirve 💎'),
+  ];
 
-  /// Koleksiyoncu için gereken çekirdek başarım sayısı.
-  static int get coreCount => defs.length - epicKeys.length;
+  // Görüntüleme + titleOf için tüm başarımlar (çekirdek + bonus).
+  static const List<(String, String)> defs = [...coreDefs, ...bonusDefs];
+
+  // "Koleksiyoncu"/oyun kazanma için gereken çekirdek anahtar kümesi.
+  static final Set<String> coreKeys = coreDefs.map((d) => d.$1).toSet();
 
   static String titleOf(String key) =>
       defs.firstWhere((d) => d.$1 == key, orElse: () => (key, key)).$2;
 
   /// Belirli bir kariyer başarımını doğrudan açar (olay-tetiklemeli; koşulla değil).
   Future<void> unlockOne(int careerId, String key, int absMonth) async {
-    final existing = (await getForCareer(careerId)).map((a) => a.achKey).toSet();
+    final existing =
+        (await getForCareer(careerId)).map((a) => a.achKey).toSet();
     if (existing.contains(key)) return;
     await db.into(db.achievements).insertOnConflictUpdate(
           AchievementsCompanion.insert(
@@ -78,13 +87,14 @@ class AchievementManager {
 
   /// Koşulları kontrol eder, yeni açılanları kaydeder, açılan BAŞLIKLARı döner.
   Future<List<String>> checkAndUnlock(int careerId, int absMonth) async {
-    final existing = (await getForCareer(careerId)).map((a) => a.achKey).toSet();
+    final existing =
+        (await getForCareer(careerId)).map((a) => a.achKey).toSet();
 
     final unlocked = <String>{};
 
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     final wallet = await (db.select(db.currencyWallets)
@@ -95,6 +105,7 @@ class AchievementManager {
         .getSingleOrNull();
 
     if (wallet != null && wallet.fanPoints >= 100000) unlocked.add('rich');
+    if (wallet != null && wallet.fanPoints >= 1000000) unlocked.add('tycoon');
     if (career != null && career.awardsWon >= 1) unlocked.add('award');
 
     if (group != null) {
@@ -108,27 +119,32 @@ class AchievementManager {
           .get();
       if (songs.isNotEmpty) unlocked.add('first_song');
       // Toplam stream kilometre taşları
-      final totalStreams =
-          songs.fold<int>(0, (s, x) => s + x.totalStreams);
+      final totalStreams = songs.fold<int>(0, (s, x) => s + x.totalStreams);
       if (totalStreams >= 1000000) unlocked.add('streams_1m');
       if (totalStreams >= 5000000) unlocked.add('streams_5m');
       if (totalStreams >= 10000000) unlocked.add('streams_10m');
       if (totalStreams >= 20000000) unlocked.add('streams_20m');
+      if (totalStreams >= 30000000) unlocked.add('streams_30m');
+      if (totalStreams >= 40000000) unlocked.add('streams_40m');
       if (totalStreams >= 50000000) unlocked.add('streams_50m');
-      if (totalStreams >= 100000000) unlocked.add('streams_100m');
-      // Tek şarkı stream başarıları
-      if (songs.any((s) => s.totalStreams >= 1000000)) {
-        unlocked.add('song_1m');
-      }
-      if (songs.any((s) => s.totalStreams >= 5000000)) {
-        unlocked.add('song_5m');
-      }
-      // Liste maratonu: bir şarkı 3+ aydır hâlâ listede
-      if (songs.any((s) =>
-          s.currentChartPosition != null &&
-          absMonth - s.releaseMonth >= 3)) {
+
+      // Tek şarkıda stream kilometre taşları
+      final topSongStreams =
+          songs.fold<int>(0, (m, x) => x.totalStreams > m ? x.totalStreams : m);
+      if (topSongStreams >= 1000000) unlocked.add('song_1m');
+      if (topSongStreams >= 2000000) unlocked.add('song_2m');
+      if (topSongStreams >= 5000000) unlocked.add('song_5m');
+
+      // 3 ay boyunca listede kalan bir şarkı
+      if (songs.any((s) => s.monthsOnChart >= 3)) {
         unlocked.add('chart_marathon');
       }
+
+      // 5 feat (başlığında "feat" geçen şarkı — düet/işbirliği)
+      final featCount =
+          songs.where((s) => s.title.toLowerCase().contains('feat')).length;
+      if (featCount >= 5) unlocked.add('five_feats');
+
       if (songs.any((s) => (s.peakChartPosition ?? 99) <= 10)) {
         unlocked.add('first_hit');
       }
@@ -139,6 +155,8 @@ class AchievementManager {
       final liveHits =
           songs.where((s) => (s.currentChartPosition ?? 99) <= 10).length;
       if (liveHits >= 3) unlocked.add('chart_domination');
+      if (liveHits >= 5) unlocked.add('chart_five');
+      if (group.fandomLoyalty >= 100) unlocked.add('beloved');
 
       final albums = await (db.select(db.albums)
             ..where((t) => t.groupId.equals(group.id))
@@ -164,15 +182,23 @@ class AchievementManager {
       }
 
       final members = await (db.select(db.groupMembers)
-            ..where((t) =>
-                t.groupId.equals(group.id) & t.leaveMonth.isNull()))
+            ..where((t) => t.groupId.equals(group.id) & t.leaveMonth.isNull()))
           .get();
       if (members.length >= 6) unlocked.add('full_squad');
 
       final rival = await GroupManager(db).rivalStatusAt(absMonth);
-      if (rival.popularity > 0 &&
-          group.totalPopularity >= rival.popularity) {
+      if (rival.popularity > 0 && group.totalPopularity >= rival.popularity) {
         unlocked.add('beat_rival');
+        // Zirvede ve şirketten hiç üye ayrılmamış.
+        final gone = await (db.select(db.groupMembers).join([
+          innerJoin(db.playerIdols,
+              db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+        ])
+              ..where(db.groupMembers.groupId.equals(group.id) &
+                  db.groupMembers.leaveMonth.isNotNull() &
+                  db.playerIdols.status.equals('released')))
+            .get();
+        if (gone.isEmpty) unlocked.add('flawless');
       }
     }
 

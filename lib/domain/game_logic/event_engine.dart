@@ -6,19 +6,21 @@ import 'group_manager.dart';
 import 'global_achievement_manager.dart';
 import 'achievement_manager.dart';
 import 'ledger.dart';
+import 'story_catalog.dart';
+import 'story_manager.dart';
 
 // ─── Etki paketi ──────────────────────────────────────────────────────────────
 /// Bir olay/seçim sonucunda uygulanacak toplu değişiklikler.
 class EventEffect {
   final int popularity;
   final int money;
-  final int reputation;   // 0..100 clamp
+  final int reputation; // 0..100 clamp
   final int followers;
-  final int scandalHeat;  // 0..100 clamp
+  final int scandalHeat; // 0..100 clamp
   final int moodAll;
   final int loyaltyAll;
   final int chemistryAll; // gruptaki tüm çiftlere
-  final int moodTarget;   // sadece olayın hedef üyesine
+  final int moodTarget; // sadece olayın hedef üyesine
   final int loyaltyTarget;
 
   const EventEffect({
@@ -37,12 +39,14 @@ class EventEffect {
   /// İnsan-okur kısa özet (UI rozetleri için).
   List<({String text, bool good})> get badges {
     final out = <({String text, bool good})>[];
-    void add(String label, int v, {bool moneyLike = false, bool inverse = false}) {
+    void add(String label, int v,
+        {bool moneyLike = false, bool inverse = false}) {
       if (v == 0) return;
       final sign = v > 0 ? '+' : '';
       final good = inverse ? v < 0 : v > 0;
       out.add((text: '$label $sign${moneyLike ? "$v₺" : "$v"}', good: good));
     }
+
     add('Erişim', popularity);
     add('Para', money, moneyLike: true);
     add('İtibar', reputation);
@@ -96,6 +100,8 @@ const Map<String, ({String label, String emoji})> kEventCategoryMeta = {
   'pr': (label: 'PR', emoji: '📣'),
   'social': (label: 'Sosyal Medya', emoji: '📱'),
   'news': (label: 'Haber', emoji: '📰'),
+  'award': (label: 'Ödül', emoji: '🏆'),
+  'story': (label: 'Hikâye', emoji: '📖'),
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -111,7 +117,33 @@ class EventEngine {
   };
 
   EventTemplate? templateFor(String key) => _byKey[key];
-  List<EventChoice> choicesFor(String key) => _byKey[key]?.choices ?? const [];
+  List<EventChoice> choicesFor(String key) {
+    final story = parseStoryType(key);
+    if (story == null) return _byKey[key]?.choices ?? const [];
+    return [
+      for (final c in storyOf(story.$1)!.nodes[story.$2]!.choices)
+        EventChoice(c.label, c.outcome, c.effect)
+    ];
+  }
+
+  /// Rakibin üyene teklif götürmesi. Bekleyen karar varken oluşturulmaz.
+  Future<bool> insertPoach(int careerId, int groupId, int month, int idolId,
+      String name, String rival) async {
+    if (await pendingDecisionCount(careerId) > 0) return false;
+    final id = await db.into(db.events).insert(EventsCompanion.insert(
+        careerId: careerId,
+        groupId: Value(groupId),
+        eventType: 'company_poach',
+        category: const Value('rival'),
+        title: '$rival, $name için teklif yaptı',
+        description: Value('$rival, $name ile gizlice görüştü ve daha iyi '
+            'koşullar vaat etti. Görmezden gelirsen $name ayrılabilir!'),
+        monthOccurred: month,
+        requiresDecision: const Value(true)));
+    await db.into(db.eventAffectedIdols).insert(
+        EventAffectedIdolsCompanion.insert(eventId: id, idolId: idolId));
+    return true;
+  }
 
   /// Bir olayın hedef üyesinin adı (varsa). UI seçim metinlerinde {name} için.
   Future<String?> affectedMemberName(int eventId) async {
@@ -160,11 +192,14 @@ class EventEngine {
   Future<List<EventChoice>> renderedChoicesForEvent(Event ev) async {
     final base = choicesFor(ev.eventType);
     if (base.isEmpty) return base;
-    final name = await affectedMemberName(ev.id);
+    final names = [for (final m in await affectedMembersInfo(ev.id)) m.name];
+    final name = names.firstOrNull;
+    String fill(String s) => renderChoiceText(s, name)
+        .replaceAll('{other}', names.length > 1 ? names[1] : 'arkadaşı');
     return base
         .map((c) => EventChoice(
-              renderChoiceText(c.label, name),
-              renderChoiceText(c.outcome, name),
+              fill(c.label),
+              fill(c.outcome),
               c.effect,
             ))
         .toList();
@@ -172,11 +207,12 @@ class EventEngine {
 
   // ── Haftalık olay üretimi ────────────────────────────────────────────────────
   /// Her hafta çağrılır. [isNewMonth] true ise skandal söner + haber yazılır.
+  /// [month] = MUTLAK ay ((yıl-1)*12+ay).
   Future<({List<String> headlines, int pending})> generateWeeklyEvents(
       int careerId, int month, bool isNewMonth) async {
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
 
@@ -194,7 +230,7 @@ class EventEngine {
     final headlines = <String>[];
 
     // Bekleyen karar var mı? Varsa yeni karar olayı üretme (yığılmasın).
-    final pendingCount = await _pendingDecisionCount(careerId);
+    final pendingCount = await pendingDecisionCount(careerId);
 
     // Bağlam
     final ctx = await _buildContext(careerId, group, month);
@@ -258,12 +294,89 @@ class EventEngine {
           ));
     }
 
-    final newPending = await _pendingDecisionCount(careerId);
+    final newPending = await pendingDecisionCount(careerId);
     return (headlines: headlines, pending: newPending);
   }
 
   // ── Karar uygulama ──────────────────────────────────────────────────────────
-  Future<void> resolveEvent(int eventId, int choiceIndex) async {
+  /// Kararı uygular ve oyuncuya gösterilecek GERÇEK sonucu döndürür.
+  /// ok=false: seçim uygulanamadı (ör. bütçe yetmiyor), olay beklemede kalır.
+  Future<({bool ok, String outcome})> resolveEvent(
+      int eventId, int choiceIndex) async {
+    return db.transaction(() async {
+      final ev = await _eventById(eventId);
+      if (ev == null) return (ok: false, outcome: 'Olay bulunamadı.');
+      if (!ev.resolved) {
+        final cost = await _choiceCost(ev, choiceIndex);
+        if (cost > 0) {
+          final w = await (db.select(db.currencyWallets)
+                ..where((t) => t.careerId.equals(ev.careerId)))
+              .getSingleOrNull();
+          final balance = w?.fanPoints ?? 0;
+          if (balance < cost) {
+            return (
+              ok: false,
+              outcome: 'Yetersiz bütçe (gerekli: $cost₺, kasada: $balance₺).'
+            );
+          }
+        }
+        await _resolve(eventId, choiceIndex);
+      }
+      final done = await _eventById(eventId);
+      return (ok: true, outcome: done?.resolutionOutcome ?? '');
+    });
+  }
+
+  Future<Event?> _eventById(int id) =>
+      (db.select(db.events)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  static const int _moraleSigningFee = 12000;
+
+  /// Çatışma danışmanı: ünlü grup = pahalı danışman.
+  static int _mediationCost(Group? g) => g == null
+      ? 12000
+      : (8000 + g.socialFollowers * 0.04).round().clamp(8000, 120000);
+
+  /// Transferi engellemek için nadirliğe göre aylık kalıcı zam.
+  static int _poachRaiseFor(String? rarity) => switch (rarity) {
+        'legendary' => 1200,
+        'epic' => 800,
+        'rare' => 500,
+        _ => 300,
+      };
+
+  /// Seçimin PEŞİN bedeli (yoksa 0). Kasada bu para yoksa seçim yapılamaz.
+  Future<int> _choiceCost(Event ev, int choiceIndex) async {
+    if (ev.eventType == 'morale_quit_threat' && choiceIndex == 0) {
+      return _moraleSigningFee;
+    }
+    if (ev.eventType == 'conflict_crisis' && choiceIndex == 0) {
+      final gid = ev.groupId;
+      return _mediationCost(gid == null
+          ? null
+          : await (db.select(db.groups)..where((t) => t.id.equals(gid)))
+              .getSingleOrNull());
+    }
+    if (ev.eventType == 'company_poach' && choiceIndex == 0) {
+      final row = await (db.select(db.eventAffectedIdols).join([
+        innerJoin(db.playerIdols,
+            db.playerIdols.id.equalsExp(db.eventAffectedIdols.idolId)),
+        innerJoin(db.generatedCharacters,
+            db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
+      ])
+            ..where(db.eventAffectedIdols.eventId.equals(ev.id))
+            ..limit(1))
+          .getSingleOrNull();
+      if (row == null) return 0;
+      return _poachRaiseFor(row.readTable(db.generatedCharacters).rarity) * 5;
+    }
+    final choices = choicesFor(ev.eventType);
+    if (choiceIndex < 0 || choiceIndex >= choices.length) return 0;
+    final money = choices[choiceIndex].effect.money;
+    return money < 0 ? -money : 0;
+  }
+
+  Future<void> _resolve(int eventId, int choiceIndex) async {
     final ev = await (db.select(db.events)..where((t) => t.id.equals(eventId)))
         .getSingleOrNull();
     if (ev == null || ev.resolved) return;
@@ -335,12 +448,15 @@ class EventEngine {
     await _applyEffect(ev.careerId, ev.groupId, choice.effect,
         targetIdolId: affected?.idolId);
 
-    final name = await affectedMemberName(eventId);
+    final shown = (await renderedChoicesForEvent(ev))[choiceIndex];
+    final perk = await StoryManager(db).onResolved(ev, choiceIndex);
+    final gained =
+        perk == null ? '' : '\n\nYeni özellik: ${perk.label} (${perk.hint}).';
     await (db.update(db.events)..where((t) => t.id.equals(eventId))).write(
       EventsCompanion(
         resolved: const Value(true),
-        resolutionChoice: Value(renderChoiceText(choice.label, name)),
-        resolutionOutcome: Value(renderChoiceText(choice.outcome, name)),
+        resolutionChoice: Value(shown.label),
+        resolutionOutcome: Value('${shown.outcome}$gained'),
       ),
     );
   }
@@ -350,8 +466,8 @@ class EventEngine {
   /// Morali 20'nin altına düşen üye adlarını döner (UYARI popup'ı için).
   Future<List<String>> lowMoraleMembers(int careerId) async {
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     if (group == null) return [];
@@ -377,10 +493,10 @@ class EventEngine {
   /// Morali 10'un ALTINDA bir üye varsa "ayrılmak istiyor" karar olayı üretir
   /// (bekleyen karar yoksa). true dönerse olay oluştu.
   Future<bool> maybeGenerateMoraleQuit(int careerId, int month) async {
-    if (await _pendingDecisionCount(careerId) > 0) return false;
+    if (await pendingDecisionCount(careerId) > 0) return false;
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     if (group == null) return false;
@@ -410,18 +526,25 @@ class EventEngine {
     return true;
   }
 
-  /// Megastar düet teklifi: grup 2M takipçiye ulaşınca BİR KEZ çıkar.
+  static const int _megastarRetryMonths = 6;
+
+  /// Megastar düet teklifi: grup 1,5M takipçiye ulaşınca çıkar. Reddedilirse
+  /// 6 ay sonra yenilenir (ana hedef için gerekli, kilitlenmesin); kabul
+  /// edilince bir daha çıkmaz.
   Future<bool> _maybeGenerateMegastarDuet(
       int careerId, Group group, int month) async {
     if (group.socialFollowers < 1500000) return false;
-    // Daha önce teklif edildiyse tekrar çıkmasın
-    final existing = await (db.select(db.events)
+    final done = await AchievementManager(db).getForCareer(careerId);
+    if (done.any((a) => a.achKey == 'megastar')) return false;
+    final last = await (db.select(db.events)
           ..where((t) =>
-              t.careerId.equals(careerId) &
-              t.eventType.equals('megastar_duet'))
+              t.careerId.equals(careerId) & t.eventType.equals('megastar_duet'))
+          ..orderBy([(t) => OrderingTerm.desc(t.id)])
           ..limit(1))
         .getSingleOrNull();
-    if (existing != null) return false;
+    if (last != null && month - last.monthOccurred < _megastarRetryMonths) {
+      return false;
+    }
     await _insertEvent(careerId, group.id, _byKey['megastar_duet']!, month,
         resolved: false);
     return true;
@@ -435,11 +558,7 @@ class EventEngine {
       int careerId, Group group, int month, bool isNewMonth) async {
     if (!isNewMonth) return false;
     if (group.rodezFeud >= 2) return false; // en fazla 2 kez
-    final career = await (db.select(db.playerCareers)
-          ..where((t) => t.id.equals(careerId)))
-        .getSingleOrNull();
-    if (career == null) return false;
-    final absMonth = (career.currentYear - 1) * 12 + month;
+    final absMonth = month;
 
     if (group.lastRodezMonth != null) {
       if (absMonth - group.lastRodezMonth! < 6) return false;
@@ -450,8 +569,7 @@ class EventEngine {
 
     final newFeud = group.rodezFeud + 1;
     // 1. çıkış: diss; 2. çıkış: son gönderme (kapanış)
-    final tmpl =
-        newFeud >= 2 ? _byKey['rodez_final']! : _byKey['rodez_diss']!;
+    final tmpl = newFeud >= 2 ? _byKey['rodez_final']! : _byKey['rodez_diss']!;
 
     await _insertEvent(careerId, group.id, tmpl, month, resolved: false);
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
@@ -511,7 +629,9 @@ class EventEngine {
           groupId: Value(groupId),
           eventType: 'conflict_crisis',
           category: const Value('intra_group'),
-          title: tmpl.title.replaceAll('{name1}', name1).replaceAll('{name2}', name2),
+          title: tmpl.title
+              .replaceAll('{name1}', name1)
+              .replaceAll('{name2}', name2),
           description: Value(tmpl.description
               .replaceAll('{name1}', name1)
               .replaceAll('{name2}', name2)),
@@ -550,13 +670,11 @@ class EventEngine {
         // Maliyet grubun büyüklüğüyle ölçeklenir (ünlü grup = pahalı danışman)
         final cg = ev.groupId == null
             ? null
-            : await (db.select(db.groups)..where((t) => t.id.equals(ev.groupId!)))
+            : await (db.select(db.groups)
+                  ..where((t) => t.id.equals(ev.groupId!)))
                 .getSingleOrNull();
-        final cost = cg == null
-            ? 12000
-            : (8000 + cg.socialFollowers * 0.04).round().clamp(8000, 120000);
-        await _applyEffect(
-            ev.careerId, ev.groupId, EventEffect(money: -cost));
+        final cost = _mediationCost(cg);
+        await _applyEffect(ev.careerId, ev.groupId, EventEffect(money: -cost));
         if (_rng.nextDouble() < 0.7) {
           await _adjustPairChem(aId, bId, 45);
           await _adjustMoodPair(aId, bId, 6);
@@ -573,7 +691,8 @@ class EventEngine {
         await _adjustPairChem(aId, bId, 20);
         await _applyEffect(ev.careerId, ev.groupId,
             const EventEffect(moodAll: -5, loyaltyAll: -3));
-        outcome = 'İkisini de hizaya çektin; gerginlik azaldı ama moraller düştü.';
+        outcome =
+            'İkisini de hizaya çektin; gerginlik azaldı ama moraller düştü.';
         break;
       case 2: // Zayıf üyeyi gruptan çıkar
         label = 'Zayıf üyeyi gruptan çıkar';
@@ -619,8 +738,8 @@ class EventEngine {
     if (idx == 1 || affected == null) {
       // Reddet
       label = 'Reddet (güvenli)';
-      await _applyEffect(
-          ev.careerId, ev.groupId, const EventEffect(followers: -2000, reputation: 1));
+      await _applyEffect(ev.careerId, ev.groupId,
+          const EventEffect(followers: -2000, reputation: 1));
       outcome = 'Düelloya girilmedi; bazı fanlar hayal kırıklığına uğradı.';
     } else {
       label = 'Meydan okumayı kabul et';
@@ -847,15 +966,14 @@ class EventEngine {
   }
 
   /// Belirli bir olaya özel hayran tepki gönderileri ekler (sosyal medyaya birikir).
-  Future<void> _insertFanReactionPosts(
-      int careerId, List<String> texts) async {
+  Future<void> _insertFanReactionPosts(int careerId, List<String> texts) async {
     final career = await (db.select(db.playerCareers)
           ..where((t) => t.id.equals(careerId)))
         .getSingleOrNull();
     if (career == null) return;
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     final fan = group?.fandomName ?? 'Hayranlar';
@@ -878,13 +996,27 @@ class EventEngine {
   }
 
   static const List<String> _duetTitles = [
-    'İki Kalp', 'Karşı Karşıya', 'Gece & Gündüz', 'Aynı Sahne',
-    'Birlikte', 'Yankı', 'Köprü', 'Ortak Yol',
+    'İki Kalp',
+    'Karşı Karşıya',
+    'Gece & Gündüz',
+    'Aynı Sahne',
+    'Birlikte',
+    'Yankı',
+    'Köprü',
+    'Ortak Yol',
   ];
   // Düet/feat sanatçıları (RAKİP DEĞİL — Manifesto kullanılmaz)
   static const List<String> _featArtists = [
-    'Aslı Moon', 'Deniz Volkan', 'Lavin', 'Mavi', 'Eko & Çınar',
-    'Selin Aru', 'Kuzey', 'Roya', 'Bahar Işık', 'Tilda',
+    'Aslı Moon',
+    'Deniz Volkan',
+    'Lavin',
+    'Mavi',
+    'Eko & Çınar',
+    'Selin Aru',
+    'Kuzey',
+    'Roya',
+    'Bahar Işık',
+    'Tilda',
   ];
 
   /// Düete katılınca: diskografiye bir düet single'ı eklenir (iyi kalite,
@@ -930,7 +1062,11 @@ class EventEngine {
   }
 
   static const List<String> _megastars = [
-    'Aria Yıldız', 'Kenan Soylu', 'Lara Deniz', 'Efe Kaan', 'Sıla Nur',
+    'Aria Yıldız',
+    'Kenan Soylu',
+    'Lara Deniz',
+    'Efe Kaan',
+    'Sıla Nur',
   ];
 
   /// Megastar düetini kabul: çok güçlü bir düet single'ı + büyük çıkış +
@@ -955,11 +1091,14 @@ class EventEngine {
             lyricProfile: const Value('Düet'),
           ));
     }
-    await _applyEffect(ev.careerId, gid,
-        const EventEffect(popularity: 400000, followers: 150000, reputation: 8));
+    await _applyEffect(
+        ev.careerId,
+        gid,
+        const EventEffect(
+            popularity: 400000, followers: 150000, reputation: 8));
     await GlobalAchievementManager(db).unlock('megastar_duet');
     await AchievementManager(db)
-        .unlockOne(ev.careerId, 'megastar', ev.monthOccurred);
+        .unlockOne(ev.careerId, 'megastar', await _absMonthOf(ev.careerId));
     await (db.update(db.events)..where((t) => t.id.equals(ev.id))).write(
       const EventsCompanion(
         resolved: Value(true),
@@ -986,7 +1125,7 @@ class EventEngine {
           .getSingleOrNull();
       // Ağır koşullar: kalıcı +600 maaş zammı + büyük peşin ayrıcalık ödemesi
       const raise = 600;
-      const signing = 12000;
+      const signing = _moraleSigningFee;
       if (idol != null) {
         await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
             .write(PlayerIdolsCompanion(
@@ -996,8 +1135,8 @@ class EventEngine {
           fatigue: Value((idol.fatigue - 20).clamp(0, 100)),
         ));
       }
-      await _applyEffect(ev.careerId, ev.groupId,
-          const EventEffect(money: -signing));
+      await _applyEffect(
+          ev.careerId, ev.groupId, const EventEffect(money: -signing));
       outcome =
           '$name ağır koşulları kabul ettiğinde kaldı: peşin -$signing₺ + aylık maaşına kalıcı +$raise₺. Morali toparlandı.';
     } else {
@@ -1030,8 +1169,8 @@ class EventEngine {
   Future<void> _resolveContractImprove(Event ev) async {
     if (ev.groupId != null) {
       final members = await (db.select(db.groupMembers)
-            ..where((t) =>
-                t.groupId.equals(ev.groupId!) & t.leaveMonth.isNull()))
+            ..where(
+                (t) => t.groupId.equals(ev.groupId!) & t.leaveMonth.isNull()))
           .get();
       for (final m in members) {
         final idol = await (db.select(db.playerIdols)
@@ -1075,8 +1214,7 @@ class EventEngine {
     } else if (gid != null) {
       // Grup arkadaşlarıyla ortalama kimya
       final mates = await (db.select(db.groupMembers)
-            ..where((t) =>
-                t.groupId.equals(gid) & t.leaveMonth.isNull()))
+            ..where((t) => t.groupId.equals(gid) & t.leaveMonth.isNull()))
           .get();
       final otherIds = mates
           .map((m) => m.idolId)
@@ -1102,8 +1240,8 @@ class EventEngine {
 
     String outcome;
     if (_rng.nextDouble() < stayChance) {
-      await _applyEffect(ev.careerId, gid,
-          const EventEffect(loyaltyTarget: 6, moodTarget: 3),
+      await _applyEffect(
+          ev.careerId, gid, const EventEffect(loyaltyTarget: 6, moodTarget: 3),
           targetIdolId: affected?.idolId);
       outcome =
           '$name grup arkadaşlarını çok seviyor — menajer ikna etti, kaldı! Sadakati arttı.';
@@ -1154,14 +1292,7 @@ class EventEngine {
           .getSingleOrNull();
       final idol = row?.readTable(db.playerIdols);
       final ch = row?.readTable(db.generatedCharacters);
-      final rarity = ch?.rarity ?? 'common';
-      // Nadirliğe göre aylık kalıcı zam
-      final raise = switch (rarity) {
-        'legendary' => 1200,
-        'epic' => 800,
-        'rare' => 500,
-        _ => 300,
-      };
+      final raise = _poachRaiseFor(ch?.rarity);
       final signingBonus = raise * 5; // peşin imza primi
       if (idol != null) {
         await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
@@ -1171,7 +1302,8 @@ class EventEngine {
           mood: Value((idol.mood + 6).clamp(0, 100)),
         ));
       }
-      await _applyEffect(ev.careerId, ev.groupId, EventEffect(money: -signingBonus));
+      await _applyEffect(
+          ev.careerId, ev.groupId, EventEffect(money: -signingBonus));
       outcome =
           '$name\'i tuttunuz! Peşin imza primi -$signingBonus₺ ve aylık maaşına kalıcı +$raise₺ zam yapıldı.';
     } else {
@@ -1196,12 +1328,14 @@ class EventEngine {
     if (rel == null) return;
     await (db.update(db.chemistryRelations)..where((t) => t.id.equals(rel.id)))
         .write(ChemistryRelationsCompanion(
-            chemistryScore: Value((rel.chemistryScore + delta).clamp(-100, 100))));
+            chemistryScore:
+                Value((rel.chemistryScore + delta).clamp(-100, 100))));
   }
 
   Future<void> _adjustMoodPair(int a, int b, int delta) async {
     for (final id in [a, b]) {
-      final idol = await (db.select(db.playerIdols)..where((t) => t.id.equals(id)))
+      final idol = await (db.select(db.playerIdols)
+            ..where((t) => t.id.equals(id)))
           .getSingleOrNull();
       if (idol == null) continue;
       await (db.update(db.playerIdols)..where((t) => t.id.equals(id))).write(
@@ -1223,6 +1357,7 @@ class EventEngine {
       final ch = row.readTable(db.generatedCharacters);
       return ch.startingFame + idol.popularityBonus + idol.loyalty;
     }
+
     return (await score(a)) <= (await score(b)) ? a : b;
   }
 
@@ -1239,9 +1374,13 @@ class EventEngine {
               ..where((t) => t.careerId.equals(careerId)))
             .write(CurrencyWalletsCompanion(
                 fanPoints: Value((w.fanPoints + e.money).clamp(0, 1 << 31))));
+        // Kasa 0'ın altına inmez → deftere gerçekten ödenen tutar yazılır
+        final paid = e.money < -w.fanPoints ? -w.fanPoints : e.money;
+        if (paid != 0) {
+          await Ledger.record(db, careerId, 'event',
+              paid > 0 ? 'Olay geliri' : 'Olay gideri', paid);
+        }
       }
-      await Ledger.record(db, careerId, 'event',
-          e.money > 0 ? 'Olay geliri' : 'Olay gideri', e.money);
     }
 
     if (groupId == null) return;
@@ -1252,9 +1391,11 @@ class EventEngine {
     // Grup alanları
     await (db.update(db.groups)..where((t) => t.id.equals(groupId))).write(
       GroupsCompanion(
-        totalPopularity: Value((g.totalPopularity + e.popularity).clamp(0, 1 << 31)),
+        totalPopularity:
+            Value((g.totalPopularity + e.popularity).clamp(0, 1 << 31)),
         reputation: Value((g.reputation + e.reputation).clamp(0, 100)),
-        socialFollowers: Value((g.socialFollowers + e.followers).clamp(0, 1 << 31)),
+        socialFollowers:
+            Value((g.socialFollowers + e.followers).clamp(0, 1 << 31)),
         scandalHeat: Value((g.scandalHeat + e.scandalHeat).clamp(0, 100)),
       ),
     );
@@ -1262,8 +1403,7 @@ class EventEngine {
     // Üyeler (moral / sadakat)
     if (e.moodAll != 0 || e.loyaltyAll != 0) {
       final members = await (db.select(db.groupMembers)
-            ..where(
-                (t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
+            ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
           .get();
       for (final m in members) {
         final idol = await (db.select(db.playerIdols)
@@ -1281,8 +1421,7 @@ class EventEngine {
     // Kimya (tüm çiftler)
     if (e.chemistryAll != 0) {
       final members = await (db.select(db.groupMembers)
-            ..where(
-                (t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
+            ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
           .get();
       final ids = members.map((m) => m.idolId).toList();
       if (ids.length >= 2) {
@@ -1293,8 +1432,8 @@ class EventEngine {
           await (db.update(db.chemistryRelations)
                 ..where((t) => t.id.equals(r.id)))
               .write(ChemistryRelationsCompanion(
-                  chemistryScore:
-                      Value((r.chemistryScore + e.chemistryAll).clamp(-100, 100))));
+                  chemistryScore: Value(
+                      (r.chemistryScore + e.chemistryAll).clamp(-100, 100))));
         }
       }
     }
@@ -1338,7 +1477,11 @@ class EventEngine {
 
   // Rakip grubun üye isimleri (dalaşma olayları için)
   static const List<String> rivalMemberNames = [
-    'Selin', 'Derin', 'Yağmur', 'Buse', 'Melis'
+    'Selin',
+    'Derin',
+    'Yağmur',
+    'Buse',
+    'Melis'
   ];
   String _randomRivalMember() =>
       rivalMemberNames[_rng.nextInt(rivalMemberNames.length)];
@@ -1346,7 +1489,12 @@ class EventEngine {
   // ── Bağlam + seçim ──────────────────────────────────────────────────────────
   Future<_EventContext> _buildContext(
       int careerId, Group? group, int month) async {
-    double avgN = 50, avgA = 50, avgO = 50, avgE = 50, avgMood = 70, avgFatigue = 0;
+    double avgN = 50,
+        avgA = 50,
+        avgO = 50,
+        avgE = 50,
+        avgMood = 70,
+        avgFatigue = 0;
     int chemAvg = 0;
     int rivalPop = 0;
 
@@ -1376,7 +1524,10 @@ class EventEngine {
           ids.add(idol.id);
         }
         final len = rows.length;
-        avgN = n / len; avgA = a / len; avgO = o / len; avgE = e / len;
+        avgN = n / len;
+        avgA = a / len;
+        avgO = o / len;
+        avgE = e / len;
         avgMood = mood / len;
         avgFatigue = fat / len;
 
@@ -1387,19 +1538,13 @@ class EventEngine {
           final pairs = ids.length * (ids.length - 1) ~/ 2;
           chemAvg = rels.isEmpty
               ? 0
-              : (rels.fold<int>(0, (s, r) => s + r.chemistryScore) / pairs).round();
+              : (rels.fold<int>(0, (s, r) => s + r.chemistryScore) / pairs)
+                  .round();
         }
       }
 
-      // rakip popülaritesi (kabaca)
-      final rival = await (db.select(db.rivals)..limit(1)).getSingleOrNull();
-      if (rival != null) {
-        final stones = await (db.select(db.rivalMilestones)
-              ..where((t) => t.rivalId.equals(rival.id))
-              ..orderBy([(t) => OrderingTerm(expression: t.month)]))
-            .get();
-        if (stones.isNotEmpty) rivalPop = stones.last.popularityValue;
-      }
+      // Rakibin BU AYKİ popülaritesi
+      rivalPop = (await GroupManager(db).rivalStatusAt(month)).popularity;
     }
 
     return _EventContext(
@@ -1441,15 +1586,18 @@ class EventEngine {
       // YÜKSEK RİSKLİ SKANDALLAR — nevrotiklik/skandal ısısı yükseldikçe artar
       'scandal_major': ctx.avgNeuroticism > 55 ? 1.6 : 0.7,
       'scandal_contract_leak': ctx.scandalHeat > 25 ? 1.4 : 0.5,
-      'scandal_member_meltdown': ctx.avgNeuroticism > 60 || ctx.avgMood < 50 || ctx.avgFatigue > 65 ? 1.7 : 0.4,
+      'scandal_member_meltdown':
+          ctx.avgNeuroticism > 60 || ctx.avgMood < 50 || ctx.avgFatigue > 65
+              ? 1.7
+              : 0.4,
       // RAKİP ÜYELERİYLE BİREYSEL DALAŞMALAR (Cluster ④)
       'rival_member_shade': 1.2,
-      'rival_member_dating': ctx.avgExtraversion > 50 ? 1.1 : 0.6,
       'rival_battle': 1.0,
       // rodez_diss rastgele DEĞİL — _maybeGenerateRodezFeud ile 6 ayda bir tetiklenir
     };
     // Big5'e bağlı grup içi olaylar
-    weights['intra_conflict'] = ctx.avgAgreeableness < 45 || ctx.chemAvg < 0 ? 1.8 : 0.6;
+    weights['intra_conflict'] =
+        ctx.avgAgreeableness < 45 || ctx.chemAvg < 0 ? 1.8 : 0.6;
     weights['intra_creative'] = ctx.avgOpenness > 60 ? 1.4 : 0.6;
     weights['intra_dating'] = ctx.avgExtraversion > 60 ? 1.2 : 0.5;
     weights['intra_burnout'] =
@@ -1480,7 +1628,8 @@ class EventEngine {
   }
 
   EventTemplate? _weightedPick(Map<String, double> weights) {
-    final entries = weights.entries.where((e) => _byKey.containsKey(e.key)).toList();
+    final entries =
+        weights.entries.where((e) => _byKey.containsKey(e.key)).toList();
     if (entries.isEmpty) return null;
     final total = entries.fold<double>(0, (s, e) => s + e.value);
     double roll = _rng.nextDouble() * total;
@@ -1494,27 +1643,37 @@ class EventEngine {
   // ── Haber kompozisyonu ──────────────────────────────────────────────────────
   (String, String) _composeNews(_EventContext ctx, Group g) {
     if (g.scandalHeat > 50) {
-      return ('📰 Magazin: "${g.groupName} hakkında sular durulmuyor"',
-          'Sosyal medyada grup hakkındaki tartışmalar gündemdeki yerini koruyor. İtibar: ${g.reputation}/100');
+      return (
+        '📰 Magazin: "${g.groupName} hakkında sular durulmuyor"',
+        'Sosyal medyada grup hakkındaki tartışmalar gündemdeki yerini koruyor. İtibar: ${g.reputation}/100'
+      );
     }
     if (ctx.rivalPop > 0 && g.totalPopularity >= ctx.rivalPop) {
-      return ('📰 Manşet: "${g.groupName} zirveyi devraldı!"',
-          'Müzik basını ${g.groupName} grubunu yılın çıkışı olarak gösteriyor.');
+      return (
+        '📰 Manşet: "${g.groupName} zirveyi devraldı!"',
+        'Müzik basını ${g.groupName} grubunu yılın çıkışı olarak gösteriyor.'
+      );
     }
     if (g.reputation >= 70) {
-      return ('📰 Eleştirmen: "${g.groupName} sahnede olgunlaşıyor"',
-          'Profesyonel duruşları ve fan ilişkileri övgü topluyor. Takipçi: ${_fmt(g.socialFollowers)}');
+      return (
+        '📰 Eleştirmen: "${g.groupName} sahnede olgunlaşıyor"',
+        'Profesyonel duruşları ve fan ilişkileri övgü topluyor. Takipçi: ${_fmt(g.socialFollowers)}'
+      );
     }
     if (g.totalPopularity > 0) {
-      return ('📰 Haftalık bülten: "${g.groupName} istikrarlı"',
-          'Grup adımlarını sağlam atıyor. Erişim: ${_fmt(g.totalPopularity)}, takipçi: ${_fmt(g.socialFollowers)}');
+      return (
+        'Haftalık bülten: "${g.groupName} istikrarlı"',
+        'Grup adımlarını sağlam atıyor. Erişim: ${_fmt(g.totalPopularity)}, takipçi: ${_fmt(g.socialFollowers)}'
+      );
     }
-    return ('📰 "${g.groupName} sahneye hazırlanıyor"',
-        'Yeni grup için ilk sinyaller geliyor.');
+    return (
+      '📰 "${g.groupName} sahneye hazırlanıyor"',
+      'Yeni grup için ilk sinyaller geliyor.'
+    );
   }
 
   // ── Yardımcılar ─────────────────────────────────────────────────────────────
-  Future<int> _pendingDecisionCount(int careerId) async {
+  Future<int> pendingDecisionCount(int careerId) async {
     final rows = await (db.select(db.events)
           ..where((t) =>
               t.careerId.equals(careerId) &
@@ -1598,13 +1757,16 @@ class EventEngine {
       description:
           'Prova sırasında iki üye sahne düzeni yüzünden tartıştı. Atmosfer gergin.',
       choices: [
-        EventChoice('Arabuluculuk yap',
+        EventChoice(
+            'Arabuluculuk yap',
             'Sakin bir konuşmayla tarafları yakınlaştırdın. Bağlar onarıldı.',
             EventEffect(chemistryAll: 6, moodAll: 3, loyaltyAll: 2)),
-        EventChoice('Bir tarafı tut',
+        EventChoice(
+            'Bir tarafı tut',
             'Net durdun ama diğer taraf küstü. Kararlılık bazılarınca takdir edildi.',
             EventEffect(chemistryAll: -5, moodAll: -3, reputation: 2)),
-        EventChoice('Görmezden gel',
+        EventChoice(
+            'Görmezden gel',
             'Sorun büyümeden dağıldı ama altta bir kırgınlık kaldı.',
             EventEffect(chemistryAll: -3, moodAll: -1)),
       ],
@@ -1616,13 +1778,20 @@ class EventEngine {
       description:
           'Bir üye gruba çok daha deneysel bir konsept öneriyor. Diğerleri tereddütlü.',
       choices: [
-        EventChoice('Deneyselliği destekle',
+        EventChoice(
+            'Deneyselliği destekle',
             'Risk aldınız; basın "cesur" diye yazdı. Takipçi arttı.',
-            EventEffect(reputation: 4, followers: 12000, popularity: 40000, chemistryAll: 3)),
-        EventChoice('Güvenli yolu seç',
+            EventEffect(
+                reputation: 4,
+                followers: 12000,
+                popularity: 40000,
+                chemistryAll: 3)),
+        EventChoice(
+            'Güvenli yolu seç',
             'Bilindik formülde kaldınız. İstikrarlı ama heyecansız.',
             EventEffect(moodAll: -2, reputation: 1)),
-        EventChoice('Uzlaşı bul',
+        EventChoice(
+            'Uzlaşı bul',
             'İkisini harmanladınız. Herkes biraz tatmin oldu.',
             EventEffect(chemistryAll: 4, moodAll: 2)),
       ],
@@ -1634,13 +1803,16 @@ class EventEngine {
       description:
           'Bir üyenin ünlü biriyle görüldüğü iddia ediliyor. Fanlar ikiye bölündü.',
       choices: [
-        EventChoice('Yalanla',
+        EventChoice(
+            'Yalanla',
             'Şirket sert bir açıklama yaptı. Konu kapandı ama bazı fanlar kuşkulu.',
             EventEffect(scandalHeat: -10, reputation: 2, followers: -3000)),
-        EventChoice('Doğrula ve sahip çık',
+        EventChoice(
+            'Doğrula ve sahip çık',
             'Samimiyet bazı fanları büyüledi, bazılarını üzdü.',
             EventEffect(followers: 15000, scandalHeat: 10, moodAll: 4)),
-        EventChoice('Sessiz kal',
+        EventChoice(
+            'Sessiz kal',
             'Gizem korundu, dedikodu kendiliğinden söndü.',
             EventEffect(scandalHeat: 5, followers: 4000)),
       ],
@@ -1652,10 +1824,13 @@ class EventEngine {
       description:
           'Yoğun tempo üyeleri yıprattı. Bir üye kısa bir mola istiyor.',
       choices: [
-        EventChoice('Mola ver',
+        EventChoice(
+            'Mola ver',
             'Dinlenen ekip tazelendi; moral ve sadakat yükseldi.',
-            EventEffect(money: -1500, moodAll: 10, loyaltyAll: 6, popularity: -20000)),
-        EventChoice('Programa devam',
+            EventEffect(
+                money: -1500, moodAll: 10, loyaltyAll: 6, popularity: -20000)),
+        EventChoice(
+            'Programa devam',
             'Tempoyu korudunuz ama yorgunluk moralleri düşürdü.',
             EventEffect(moodAll: -8, loyaltyAll: -4, scandalHeat: 5)),
       ],
@@ -1669,13 +1844,16 @@ class EventEngine {
       description:
           'Bir kozmetik markası grupla anlaşmak istiyor. Cazip bir bütçe sunuyorlar.',
       choices: [
-        EventChoice('Anlaşmayı kabul et',
+        EventChoice(
+            'Anlaşmayı kabul et',
             'Kasaya ciddi gelir girdi; ama "fazla ticari" eleştirisi de geldi.',
             EventEffect(money: 4000, reputation: -4, followers: 6000)),
-        EventChoice('Pazarlık et',
+        EventChoice(
+            'Pazarlık et',
             'Daha dengeli bir anlaşma yaptınız. İmaj korundu.',
             EventEffect(money: 2500, reputation: 1, followers: 3000)),
-        EventChoice('Reddet',
+        EventChoice(
+            'Reddet',
             'Bağımsız imajınızı korudunuz; eleştirmenler beğendi.',
             EventEffect(reputation: 5, money: 0)),
       ],
@@ -1689,13 +1867,16 @@ class EventEngine {
           'Görmezden gelirsen {name} ayrılabilir!',
       targeted: true,
       choices: [
-        EventChoice('Maaşına büyük zam yap',
+        EventChoice(
+            'Maaşına büyük zam yap',
             '{name} elinizde kaldı ama artık aylık maaşı kalıcı olarak yükseldi.',
             EventEffect()), // özel: _resolvePoachRaise
-        EventChoice('Menajer ikna etsin',
+        EventChoice(
+            'Menajer ikna etsin',
             '{name} grup arkadaşlarıyla arası iyiyse kalır, kötüyse yine de gider.',
             EventEffect()), // özel: _resolvePoachPersuade
-        EventChoice('Umursama',
+        EventChoice(
+            'Umursama',
             'Riski görmezden geldin; {name} rakip şirkete transfer oldu!',
             EventEffect()),
       ],
@@ -1709,13 +1890,16 @@ class EventEngine {
       description:
           'Rakip grup bir röportajda size üstü kapalı laf attı. Basın tepkinizi bekliyor.',
       choices: [
-        EventChoice('Sahnede cevap ver',
+        EventChoice(
+            'Sahnede cevap ver',
             'Güçlü bir performansla cevap verdiniz; fanlar coştu.',
             EventEffect(popularity: 80000, followers: 18000, reputation: 3)),
-        EventChoice('Sosyal medyadan tartış',
+        EventChoice(
+            'Sosyal medyadan tartış',
             'Atışma viral oldu ama bir kısmı çirkinleşti.',
             EventEffect(followers: 25000, scandalHeat: 15, reputation: -3)),
-        EventChoice('Sınıfını koru, sus',
+        EventChoice(
+            'Sınıfını koru, sus',
             'Olgun duruşunuz eleştirmenlerce takdir edildi.',
             EventEffect(reputation: 6, popularity: 10000)),
       ],
@@ -1725,12 +1909,14 @@ class EventEngine {
       category: 'rival',
       title: 'Düet Teklifi',
       description:
-          'Rakip grup ortak bir single önerdi. Risk de var, fırsat da.',
+          'Sevilen bir sanatçı grubunla ortak bir single önerdi. Yayınlanırsa iki fan kitlesi birleşebilir.',
       choices: [
-        EventChoice('Düete katıl',
+        EventChoice(
+            'Düete katıl',
             'İki fan kitlesi birleşti; büyük çıkış oldu.',
             EventEffect(popularity: 150000, followers: 40000, reputation: 4)),
-        EventChoice('Kibarca reddet',
+        EventChoice(
+            'Kibarca reddet',
             'Bağımsızlığınızı korudunuz; sürpriz bir saygı kazandınız.',
             EventEffect(reputation: 3)),
       ],
@@ -1742,10 +1928,12 @@ class EventEngine {
       description:
           'Rakip grup sizinle aynı hafta single çıkarıyor. Doğrudan kapışma kaçınılmaz.',
       choices: [
-        EventChoice('Tarihte kal, kapış',
+        EventChoice(
+            'Tarihte kal, kapış',
             'Riski göze aldınız ve listede öne geçtiniz!',
             EventEffect(popularity: 120000, followers: 20000, reputation: 5)),
-        EventChoice('Çıkışı ertele',
+        EventChoice(
+            'Çıkışı ertele',
             'Çakışmayı önlediniz; güvenli ama momentum kırıldı.',
             EventEffect(popularity: -15000, moodAll: -2)),
       ],
@@ -1759,14 +1947,15 @@ class EventEngine {
       description:
           'Bir paylaşım yanlış anlaşıldı ve fanların bir kısmı tepkili.',
       choices: [
-        EventChoice('Özür açıklaması yap',
+        EventChoice(
+            'Özür açıklaması yap',
             'Hızlı ve içten özür krizi yatıştırdı.',
             EventEffect(scandalHeat: -25, reputation: 4, followers: -2000)),
-        EventChoice('Açıkla ve savun',
+        EventChoice(
+            'Açıkla ve savun',
             'Niyetinizi anlattınız; bir kısmı ikna oldu.',
             EventEffect(scandalHeat: -10, reputation: 1)),
-        EventChoice('Görmezden gel',
-            'Tepki kısa sürede söndü ama iz bıraktı.',
+        EventChoice('Görmezden gel', 'Tepki kısa sürede söndü ama iz bıraktı.',
             EventEffect(scandalHeat: 5, reputation: -3, followers: -5000)),
       ],
     ),
@@ -1774,13 +1963,14 @@ class EventEngine {
       key: 'social_paparazzi',
       category: 'social',
       title: 'Paparazzi Kareleri',
-      description:
-          'Üyelerin günlük hayatından samimi kareler basına düştü.',
+      description: 'Üyelerin günlük hayatından samimi kareler basına düştü.',
       choices: [
-        EventChoice('PR açıklaması yap',
+        EventChoice(
+            'PR açıklaması yap',
             'Durumu kontrollü yönettiniz; merak ilgiye döndü.',
             EventEffect(followers: 8000, reputation: 2)),
-        EventChoice('Umursama',
+        EventChoice(
+            'Umursama',
             'Görmezden geldiniz; bazıları olumlu, bazıları olumsuz baktı.',
             EventEffect(followers: 3000, scandalHeat: 5)),
       ],
@@ -1799,7 +1989,8 @@ class EventEngine {
       category: 'social',
       title: 'Fanlardan Sürpriz',
       description: 'Hayran kulübü gruba destek kampanyası başlattı.',
-      autoEffect: EventEffect(followers: 8000, reputation: 3, moodAll: 4, loyaltyAll: 2),
+      autoEffect: EventEffect(
+          followers: 8000, reputation: 3, moodAll: 4, loyaltyAll: 2),
     ),
     EventTemplate(
       key: 'auto_minor_gossip',
@@ -1820,7 +2011,8 @@ class EventEngine {
       category: 'pr',
       title: 'Ödül Konuşmaları',
       description: 'Müzik ödülleri için adınız anılmaya başlandı.',
-      autoEffect: EventEffect(reputation: 5, popularity: 60000, followers: 10000, moodAll: 4),
+      autoEffect: EventEffect(
+          reputation: 5, popularity: 60000, followers: 10000, moodAll: 4),
     ),
 
     // ─── HEDEFLİ OTOMATİK (üye bazlı) ─────────────────────────────────────────
@@ -1859,7 +2051,8 @@ class EventEngine {
       title: 'Rakip Grup Hakkımızda Konuştu',
       description:
           'Rakip grup bir röportajda sizi rakip olarak gördüğünü söyledi. Bu, gözlerin size çevrilmesini sağladı.',
-      autoEffect: EventEffect(popularity: 35000, followers: 6000, reputation: 2),
+      autoEffect:
+          EventEffect(popularity: 35000, followers: 6000, reputation: 2),
     ),
 
     // ─── HEDEFLİ KARAR (üye bazlı) ────────────────────────────────────────────
@@ -1871,13 +2064,16 @@ class EventEngine {
           '{name} gece bir mekândan çıkarken görüntülendi. Haber hızla yayılıyor.',
       targeted: true,
       choices: [
-        EventChoice('Şeffaf açıklama yap',
+        EventChoice(
+            'Şeffaf açıklama yap',
             'Dürüst tavır takdir gördü; {name} rahatladı.',
             EventEffect(reputation: 3, scandalHeat: -8, moodTarget: 4)),
-        EventChoice('Avukatla bastır',
+        EventChoice(
+            'Avukatla bastır',
             'Haber kaldırıldı ama "kapatma" söylentisi çıktı.',
             EventEffect(money: -1500, scandalHeat: 5, followers: -2000)),
-        EventChoice('Görmezden gel',
+        EventChoice(
+            'Görmezden gel',
             'Konu büyüdü; {name} bu durumdan etkilendi.',
             EventEffect(scandalHeat: 15, moodTarget: -10, loyaltyTarget: -4)),
       ],
@@ -1890,10 +2086,12 @@ class EventEngine {
           '{name} bir yapımcıdan solo proje teklifi aldı. Karar grup dengesini etkileyebilir.',
       targeted: true,
       choices: [
-        EventChoice('Solo projeye izin ver',
+        EventChoice(
+            'Solo projeye izin ver',
             '{name} solo sahneye çıktı! Magazin çalkalandı, fandom ikiye bölündü, grup içi kıskançlık tavan yaptı.',
             EventEffect()), // özel: _resolveSoloOffer (büyük skandal + fan tepkisi)
-        EventChoice('Grup önceliği, reddet',
+        EventChoice(
+            'Grup önceliği, reddet',
             '{name} bu karara çok kırıldı; sana küstü, sahnede isteksiz ve düşük performans gösteriyor.',
             EventEffect(
                 chemistryAll: 4,
@@ -1910,16 +2108,20 @@ class EventEngine {
           'Rakip grubun bir üyesi, {name}\'i hedef alan imalı bir paylaşım yaptı.',
       targeted: true,
       choices: [
-        EventChoice('{name} sahnede cevap versin',
+        EventChoice(
+            '{name} sahnede cevap versin',
             '{name} güçlü bir karşılık verdi; fanlar arkasında durdu.',
             EventEffect(popularity: 60000, followers: 15000, moodTarget: 6)),
-        EventChoice('Diplomatik açıklama',
-            'Olgun duruş itibar kazandırdı.',
+        EventChoice('Diplomatik açıklama', 'Olgun duruş itibar kazandırdı.',
             EventEffect(reputation: 5, popularity: 8000)),
-        EventChoice('Sosyal medyada atış',
+        EventChoice(
+            'Sosyal medyada atış',
             'Atışma viral oldu ama çirkinleşti; {name} yıprandı.',
             EventEffect(
-                followers: 22000, scandalHeat: 15, reputation: -4, moodTarget: -5)),
+                followers: 22000,
+                scandalHeat: 15,
+                reputation: -4,
+                moodTarget: -5)),
       ],
     ),
 
@@ -1932,33 +2134,22 @@ class EventEngine {
           'Rakip grubun üyesi {rival}, bir yayında {name}\'i küçümseyen sözler söyledi. Fanlar tepkinizi bekliyor.',
       targeted: true,
       choices: [
-        EventChoice('{name} sahnede rövanşı alsın',
+        EventChoice(
+            '{name} sahnede rövanşı alsın',
             '{name} sahnede rakibe fark attı; fanlar çıldırdı.',
             EventEffect(popularity: 55000, followers: 16000, moodTarget: 6)),
-        EventChoice('Sınıf farkı koy, görmezden gel',
+        EventChoice(
+            'Sınıf farkı koy, görmezden gel',
             'Olgun duruşunuz itibar kazandırdı.',
             EventEffect(reputation: 6, popularity: 10000)),
-        EventChoice('Sosyal medyada it dalaşı',
+        EventChoice(
+            'Sosyal medyada it dalaşı',
             'Atışma viral oldu ama çirkinleşti; {name} yıprandı.',
             EventEffect(
-                followers: 24000, scandalHeat: 16, reputation: -5, moodTarget: -6)),
-      ],
-    ),
-    EventTemplate(
-      key: 'rival_member_dating',
-      category: 'rival',
-      title: 'Yasak Aşk: {name} & {rival}',
-      description:
-          '{name} ile rakip gruptan {rival}\'in gizlice görüştüğü iddia ediliyor. İki hayran kitlesi de karıştı.',
-      targeted: true,
-      choices: [
-        EventChoice('İlişkiyi sahiplen',
-            'Romantik hikâye gündem oldu; ilgi patladı ama riskli.',
-            EventEffect(
-                followers: 26000, popularity: 30000, scandalHeat: 18, moodTarget: 4)),
-        EventChoice('Kesin dille yalanla',
-            'Şirket açıklaması konuyu kapattı.',
-            EventEffect(scandalHeat: -8, reputation: 2, followers: -3000)),
+                followers: 24000,
+                scandalHeat: 16,
+                reputation: -5,
+                moodTarget: -6)),
       ],
     ),
     EventTemplate(
@@ -1968,16 +2159,23 @@ class EventEngine {
       description:
           '"Rodez" mahlaslı rapçi, yeni parçasında grubuna açık göndermeler yaptı. Sosyal medya ikiye bölündü, herkes tepkini bekliyor.',
       choices: [
-        EventChoice('Görmezden gel',
+        EventChoice(
+            'Görmezden gel',
             'Üstüne gitmedin. Olay birkaç günde söndü; ciddiye almaman olgun bir duruş olarak görüldü.',
             EventEffect(reputation: 3, scandalHeat: -4, followers: -1500)),
-        EventChoice('Diss ile karşılık ver',
+        EventChoice(
+            'Diss ile karşılık ver',
             'Grup bir cevap parçası yayınladı! Gündemin zirvesine oturdunuz, fanlar coştu ama tartışma da büyüdü.',
             EventEffect(
-                followers: 22000, popularity: 60000, scandalHeat: 15, reputation: -2)),
-        EventChoice('Avukata havale et',
+                followers: 22000,
+                popularity: 60000,
+                scandalHeat: 15,
+                reputation: -2)),
+        EventChoice(
+            'Avukata havale et',
             'Hukuk ekibi devreye girdi. Avukat ücreti kasadan çıktı ama mesele resmileşti.',
-            EventEffect(money: -8000, scandalHeat: 6, reputation: -1, followers: 3000)),
+            EventEffect(
+                money: -8000, scandalHeat: 6, reputation: -1, followers: 3000)),
       ],
     ),
     EventTemplate(
@@ -1989,11 +2187,11 @@ class EventEngine {
           'Onu tutmak istiyorsan ağır koşulları kabul etmen gerekecek.',
       targeted: true,
       choices: [
-        EventChoice('Ağır koşulları kabul et, tut',
+        EventChoice(
+            'Ağır koşulları kabul et, tut',
             '{name} büyük zam ve ayrıcalıklarla ikna oldu; kaldı ama bu pahalıya patladı.',
             EventEffect()), // özel: _resolveMoraleQuit (keep)
-        EventChoice('Bırak gitsin',
-            '{name} grubu terk etti; fanlar üzüldü.',
+        EventChoice('Bırak gitsin', '{name} grubu terk etti; fanlar üzüldü.',
             EventEffect()), // özel: _resolveMoraleQuit (leave)
       ],
     ),
@@ -2004,7 +2202,8 @@ class EventEngine {
       description:
           'Rodez bir kez daha grubuna laf attı ama bu sefer pek ses getirmedi. Artık kimse bu husumeti ciddiye almıyor — görmezden gelmek en olgun yol.',
       choices: [
-        EventChoice('Görmezden gel, kapat',
+        EventChoice(
+            'Görmezden gel, kapat',
             'Hiç oralı olmadın. Rodez husumeti böylece sönüp gitti; sen yükselişine odaklandın.',
             EventEffect(reputation: 3, scandalHeat: -5)),
       ],
@@ -2016,10 +2215,12 @@ class EventEngine {
       description:
           'Ülkenin en büyük yıldızı grubunuzla bir düet yapmak istiyor! Bu, kariyerinizi bambaşka bir yere taşıyabilir. Teklifi kabul ediyor musun?',
       choices: [
-        EventChoice('Kabul et — düete çık',
+        EventChoice(
+            'Kabul et — düete çık',
             'Megastarla düet bomba gibi patladı! Diskografinize girdi, takipçi ve erişim uçtu.',
             EventEffect()), // özel: _resolveMegastarDuet
-        EventChoice('Reddet, bağımsız kal',
+        EventChoice(
+            'Reddet, bağımsız kal',
             'Teklifi nazikçe geri çevirdin. Sürpriz bir saygı kazandınız ama büyük bir fırsat kaçtı.',
             EventEffect(reputation: 4, followers: -5000)),
       ],
@@ -2034,7 +2235,8 @@ class EventEngine {
       choices: [
         EventChoice('Meydan okumayı kabul et', 'Düello sahnede gerçekleşti...',
             EventEffect()),
-        EventChoice('Reddet',
+        EventChoice(
+            'Reddet',
             '{name} düelloya girmedi; bazı fanlar hayal kırıklığına uğradı.',
             EventEffect()),
       ],
@@ -2049,16 +2251,18 @@ class EventEngine {
           '{name1} ile {name2} arasındaki gerginlik dayanılmaz hale geldi. '
           'Diğer üyeler de huzursuz. Bir karar vermelisin.',
       choices: [
-        EventChoice('Profesyonel arabuluculuk',
+        EventChoice(
+            'Profesyonel arabuluculuk',
             'Uzman bir danışman tutarsın; maliyeti grubun büyüklüğüyle artar.',
             EventEffect()),
-        EventChoice('Sıkı disiplin uygula',
+        EventChoice(
+            'Sıkı disiplin uygula',
             'İkisini hizaya çekersin; gerginlik azalır ama moraller düşer.',
             EventEffect(moodAll: -5, loyaltyAll: -3)),
         EventChoice('Zayıf üyeyi gruptan çıkar',
-            'Sorunu kökten çözersin ama bir üyeyi kaybedersin.',
-            EventEffect()),
-        EventChoice('Görmezden gel',
+            'Sorunu kökten çözersin ama bir üyeyi kaybedersin.', EventEffect()),
+        EventChoice(
+            'Görmezden gel',
             'Sorun çözülmez; gerginlik ve sadakat kaybı sürer.',
             EventEffect(loyaltyAll: -4)),
       ],
@@ -2073,7 +2277,8 @@ class EventEngine {
           '{name} hakkında ciddi bir iddia ortaya atıldı ve ana akım medyaya düştü. Tepkiniz grubun geleceğini etkileyebilir.',
       targeted: true,
       choices: [
-        EventChoice('Derhal ve içten özür',
+        EventChoice(
+            'Derhal ve içten özür',
             'Hızlı kriz yönetimi hasarı sınırladı ama iz bıraktı.',
             EventEffect(
                 scandalHeat: -10,
@@ -2081,7 +2286,8 @@ class EventEngine {
                 popularity: -120000,
                 followers: -25000,
                 moodTarget: -10)),
-        EventChoice('Sertçe yalanla / dava aç',
+        EventChoice(
+            'Sertçe yalanla / dava aç',
             'Risk aldınız; kanıt çıkmadı ama "kibirli" algısı oluştu.',
             EventEffect(
                 money: -4000,
@@ -2091,7 +2297,8 @@ class EventEngine {
                 followers: -45000,
                 moodTarget: -14,
                 loyaltyTarget: -8)),
-        EventChoice('Sus, fırtına geçsin',
+        EventChoice(
+            'Sus, fırtına geçsin',
             'Sessizlik öfkeyi büyüttü; ciddi kayıp yaşandı.',
             EventEffect(
                 scandalHeat: 35,
@@ -2109,12 +2316,18 @@ class EventEngine {
       description:
           'Grup içi anlaşma detayları sızdı; kamuoyu "adaletsiz" diye tartışıyor. Sadakat tehlikede.',
       choices: [
-        EventChoice('Şeffaf ol, koşulları iyileştir',
+        EventChoice(
+            'Şeffaf ol, koşulları iyileştir',
             'Üyelerin maaşlarını kalıcı olarak yükselttin; güven tazelendi ama aylık gider arttı.',
             EventEffect()), // özel: _resolveContractImprove (kalıcı maaş artışı)
-        EventChoice('İnkâr et',
+        EventChoice(
+            'İnkâr et',
             'Konu kapanmadı; üyeler tedirgin.',
-            EventEffect(scandalHeat: 25, reputation: -10, loyaltyAll: -12, moodAll: -6)),
+            EventEffect(
+                scandalHeat: 25,
+                reputation: -10,
+                loyaltyAll: -12,
+                moodAll: -6)),
       ],
     ),
     EventTemplate(
@@ -2125,7 +2338,8 @@ class EventEngine {
           '{name} baskı altında kötü bir gün geçirdi ve canlı yayında kontrolünü kaybetti. Durum hassas.',
       targeted: true,
       choices: [
-        EventChoice('Terapi + mola desteği ver',
+        EventChoice(
+            'Terapi + mola desteği ver',
             '{name} kendini toparladı; ekip minnettar.',
             EventEffect(
                 money: -2500,
@@ -2133,7 +2347,8 @@ class EventEngine {
                 loyaltyTarget: 12,
                 loyaltyAll: 4,
                 popularity: -40000)),
-        EventChoice('Sahneye geri it',
+        EventChoice(
+            'Sahneye geri it',
             'Zorlamak işleri kötüleştirdi; {name} kırıldı.',
             EventEffect(
                 scandalHeat: 25,

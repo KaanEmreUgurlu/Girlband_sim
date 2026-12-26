@@ -33,10 +33,10 @@ class PRCampaign {
   final int cost;
   final IconData icon;
   final Color color;
-  final EventEffect effect;        // başarı durumunda
-  final double backfireChance;     // ters tepme ihtimali
+  final EventEffect effect; // başarı durumunda
+  final double backfireChance; // ters tepme ihtimali
   final EventEffect backfireEffect;
-  final bool needsScandal;         // sadece skandal varken anlamlı
+  final bool needsScandal; // sadece skandal varken anlamlı
 
   const PRCampaign({
     required this.key,
@@ -53,7 +53,7 @@ class PRCampaign {
 }
 
 class PRResult {
-  final bool success;       // false = yetersiz bütçe
+  final bool success; // false = yetersiz bütçe
   final bool backfired;
   final String message;
   final EventEffect? applied;
@@ -74,7 +74,8 @@ class PRManager {
     PRCampaign(
       key: 'ad_deal',
       name: 'Reklam Anlaşması',
-      description: 'Bir markayla reklam çek. Hızlı gelir ama her seferinde imaj aşınır.',
+      description:
+          'Bir markayla reklam çek. Hızlı gelir ama her seferinde imaj aşınır.',
       cost: 0,
       icon: Icons.handshake,
       color: Colors.green,
@@ -82,7 +83,8 @@ class PRManager {
       // takipçi/gelir erir (haftalık 2 PR limitiyle birlikte sınırsız para biter).
       effect: EventEffect(money: 5000, followers: 2000, reputation: -5),
       backfireChance: 0.12,
-      backfireEffect: EventEffect(money: 2000, reputation: -10, scandalHeat: 10),
+      backfireEffect:
+          EventEffect(money: 2000, reputation: -10, scandalHeat: 10),
     ),
     PRCampaign(
       key: 'fan_meeting',
@@ -91,7 +93,8 @@ class PRManager {
       cost: 1500,
       icon: Icons.groups_2,
       color: Colors.pink,
-      effect: EventEffect(followers: 6000, reputation: 5, loyaltyAll: 8, moodAll: 5),
+      effect: EventEffect(
+          followers: 6000, reputation: 5, loyaltyAll: 8, moodAll: 5),
     ),
     PRCampaign(
       key: 'variety_show',
@@ -102,7 +105,8 @@ class PRManager {
       color: Colors.deepPurple,
       effect: EventEffect(followers: 16000, reputation: 6, popularity: 45000),
       backfireChance: 0.15,
-      backfireEffect: EventEffect(followers: 5000, reputation: -8, scandalHeat: 12),
+      backfireEffect:
+          EventEffect(followers: 5000, reputation: -8, scandalHeat: 12),
     ),
     PRCampaign(
       key: 'social_campaign',
@@ -118,7 +122,8 @@ class PRManager {
     PRCampaign(
       key: 'charity',
       name: 'Hayır İşi / Bağış',
-      description: 'Bir sosyal sorumluluk projesi. İtibarı güçlü şekilde artırır.',
+      description:
+          'Bir sosyal sorumluluk projesi. İtibarı güçlü şekilde artırır.',
       cost: 3000,
       icon: Icons.volunteer_activism,
       color: Colors.teal,
@@ -136,7 +141,8 @@ class PRManager {
     PRCampaign(
       key: 'crisis_pr',
       name: 'Kriz Yönetimi',
-      description: 'Profesyonel PR ekibiyle skandalı söndür. Sadece kriz anında işe yarar.',
+      description:
+          'Profesyonel PR ekibiyle skandalı söndür. Sadece kriz anında işe yarar.',
       cost: 2500,
       icon: Icons.local_fire_department,
       color: Colors.red,
@@ -205,8 +211,8 @@ class PRManager {
   /// Sponsor teklifi alınabilir mi? (200K takipçi + aktif anlaşma yok)
   Future<({bool ok, String reason})> canGetSponsor(int careerId) async {
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     if (group == null) return (ok: false, reason: 'Önce bir grup kur.');
@@ -231,8 +237,8 @@ class PRManager {
   Future<List<({SponsorOffer offer, int income})>> generateSponsorOffers(
       int careerId) async {
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     final followers = group?.socialFollowers ?? 0;
@@ -248,8 +254,8 @@ class PRManager {
   Future<PRResult> signSponsorOffer(
       int careerId, int month, SponsorOffer offer, int income) async {
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     if (group == null) {
@@ -322,21 +328,27 @@ class PRManager {
             avatarEmoji: '💔',
           ));
     }
-    // Tartışmalı markayla anlaşmak ekstra sadakat aşındırır
+    // Tartışmalı markayla anlaşmak ekstra sadakat aşındırır (taze değerden:
+    // imzanın kendi sadakat etkisi az önce yazıldı)
+    final fresh = await (db.select(db.groups)
+          ..where((t) => t.id.equals(group.id)))
+        .getSingleOrNull();
+    if (fresh == null) return;
     await (db.update(db.groups)..where((t) => t.id.equals(group.id))).write(
         GroupsCompanion(
-            fandomLoyalty: Value((group.fandomLoyalty - 5).clamp(0, 100))));
+            fandomLoyalty: Value((fresh.fandomLoyalty - 5).clamp(0, 100))));
   }
 
   /// Kampanyayı çalıştırır. Bütçe yetmezse success=false döner.
   Future<PRResult> runCampaign(int careerId, int month, PRCampaign c) async {
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     if (group == null) {
-      return const PRResult(success: false, message: 'Önce bir grup kurmalısın.');
+      return const PRResult(
+          success: false, message: 'Önce bir grup kurmalısın.');
     }
 
     final wallet = await (db.select(db.currencyWallets)
@@ -349,7 +361,8 @@ class PRManager {
     if (wallet == null || wallet.fanPoints < cost) {
       return PRResult(
           success: false,
-          message: 'Yetersiz bütçe. Gerekli: $cost₺, mevcut: ${wallet?.fanPoints ?? 0}₺');
+          message:
+              'Yetersiz bütçe. Gerekli: $cost₺, mevcut: ${wallet?.fanPoints ?? 0}₺');
     }
 
     // Maliyeti düş
@@ -411,17 +424,18 @@ class PRManager {
 
     await (db.update(db.groups)..where((t) => t.id.equals(groupId))).write(
       GroupsCompanion(
-        totalPopularity: Value((g.totalPopularity + e.popularity).clamp(0, 1 << 31)),
+        totalPopularity:
+            Value((g.totalPopularity + e.popularity).clamp(0, 1 << 31)),
         reputation: Value((g.reputation + e.reputation).clamp(0, 100)),
-        socialFollowers: Value((g.socialFollowers + e.followers).clamp(0, 1 << 31)),
+        socialFollowers:
+            Value((g.socialFollowers + e.followers).clamp(0, 1 << 31)),
         scandalHeat: Value((g.scandalHeat + e.scandalHeat).clamp(0, 100)),
       ),
     );
 
     if (e.moodAll != 0 || e.loyaltyAll != 0) {
       final members = await (db.select(db.groupMembers)
-            ..where(
-                (t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
+            ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
           .get();
       for (final m in members) {
         final idol = await (db.select(db.playerIdols)
@@ -437,6 +451,5 @@ class PRManager {
     }
   }
 
-  String _describe(EventEffect e) =>
-      e.badges.map((b) => b.text).join('  •  ');
+  String _describe(EventEffect e) => e.badges.map((b) => b.text).join('  •  ');
 }

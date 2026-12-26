@@ -75,7 +75,9 @@ class AlbumManager {
         : (g.scandalHeat >= 80 ? 0.5 : (g.scandalHeat >= 50 ? 0.75 : 1.0));
     final salesIncome =
         (totalQ * 55 * m.sales * salesMult * repMult * scandalMult).round();
-    final popBoost = (totalQ * 1000 * m.pop).round();
+    // Gerçek yayınla aynı çarpan (rakibe yaklaştıkça erişim kazancı azalır)
+    final factor = await GroupManager(db).currentPopGainFactor(careerId);
+    final popBoost = (totalQ * 1000 * m.pop * factor).round();
     final followerGain = (totalQ * 320 * m.follower).round();
     return (
       cost: cost,
@@ -90,7 +92,8 @@ class AlbumManager {
     if (songIds.length < minTracks) {
       return (
         ok: false,
-        reason: 'Albüm için en az $minTracks şarkı seç (seçili: ${songIds.length}).'
+        reason:
+            'Albüm için en az $minTracks şarkı seç (seçili: ${songIds.length}).'
       );
     }
     final w = await (db.select(db.currencyWallets)
@@ -106,8 +109,14 @@ class AlbumManager {
 
   /// Seçili şarkılardan albüm yapar. Üretim gideri düşer, SATIŞ geliri gelir,
   /// popülarite/takipçi artar, title track listeye geri girer.
-  Future<({Album album, int cost, int salesIncome, int popBoost, int followerGain})>
-      releaseAlbum({
+  Future<
+      ({
+        Album album,
+        int cost,
+        int salesIncome,
+        int popBoost,
+        int followerGain
+      })> releaseAlbum({
     required int careerId,
     required int groupId,
     required String title,
@@ -153,7 +162,8 @@ class AlbumManager {
           .write(CurrencyWalletsCompanion(fanPoints: Value(newBal)));
     }
     await Ledger.record(db, careerId, 'album', 'Albüm yapımı: $title', -cost);
-    await Ledger.record(db, careerId, 'album', 'Albüm satışı: $title', salesIncome);
+    await Ledger.record(
+        db, careerId, 'album', 'Albüm satışı: $title', salesIncome);
 
     final albumId = await db.into(db.albums).insert(AlbumsCompanion.insert(
           groupId: groupId,
@@ -212,7 +222,8 @@ class AlbumManager {
           resolved: const Value(true),
         ));
 
-    final album = (await (db.select(db.albums)..where((t) => t.id.equals(albumId)))
+    final album = (await (db.select(db.albums)
+          ..where((t) => t.id.equals(albumId)))
         .getSingleOrNull())!;
     return (
       album: album,

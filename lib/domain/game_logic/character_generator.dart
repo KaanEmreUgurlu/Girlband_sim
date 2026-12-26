@@ -3,8 +3,9 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 
-/// assets/idols klasöründeki karakter görseli sayısı (1.png .. N.png).
-const int idolImageCount = 45;
+/// Çizili karakter sayısı (assets/portraits/1..N.png). Kayıttaki imagePath
+/// değeri (`assets/idols/N.png`) yalnızca karakter kimliğidir.
+const int idolImageCount = 60;
 
 class CharacterGenerator {
   final AppDatabase db;
@@ -31,7 +32,8 @@ class CharacterGenerator {
     required int month,
     int count = 5,
   }) async {
-    await _generateTrainees(careerId: careerId, count: count, cohortMonth: month);
+    await _generateTrainees(
+        careerId: careerId, count: count, cohortMonth: month);
   }
 
   // ----------------------------------------------------------------
@@ -41,9 +43,18 @@ class CharacterGenerator {
   Future<void> generateCoachPool(int careerId) async {
     const disciplines = ['vocal', 'dance', 'rap'];
     const coachNames = [
-      'Selda Hoca', 'Murat Hoca', 'Ayça Hoca', 'Kemal Hoca',
-      'Derya Hoca', 'Tarık Hoca', 'Nilay Hoca', 'Onur Hoca',
-      'Pınar Hoca', 'Cenk Hoca', 'Burcu Hoca', 'Volkan Hoca',
+      'Selda Hoca',
+      'Murat Hoca',
+      'Ayça Hoca',
+      'Kemal Hoca',
+      'Derya Hoca',
+      'Tarık Hoca',
+      'Nilay Hoca',
+      'Onur Hoca',
+      'Pınar Hoca',
+      'Cenk Hoca',
+      'Burcu Hoca',
+      'Volkan Hoca',
     ];
     final namesShuffled = [...coachNames]..shuffle(_random);
     int nameIdx = 0;
@@ -90,19 +101,34 @@ class CharacterGenerator {
     if (names.isEmpty || rarities.isEmpty || personalities.isEmpty) return;
 
     // Arketip id → ad haritası (Big5 profilini seçmek için)
-    final Map<int, String> persName = {for (final p in personalities) p.id: p.traitName};
+    final Map<int, String> persName = {
+      for (final p in personalities) p.id: p.traitName
+    };
 
     final List<GeneratedCharactersCompanion> newRoster = [];
 
+    // Bu kariyerde kullanılmış isimler atlanır; isim ve yüz karıştırılmış
+    // havuzdan sırayla çekilir → aynı kadroda gereksiz tekrar olmaz.
+    final used = (await (db.select(db.generatedCharacters)
+              ..where((t) => t.careerId.equals(careerId)))
+            .get())
+        .map((c) => c.name)
+        .toSet();
+    final allNames = names.map((n) => n.name).toList()..shuffle(_random);
+    final unused = allNames.where((n) => !used.contains(n)).toList();
+    final namePool = unused.length >= count ? unused : allNames;
+    final faces = List.generate(idolImageCount, (i) => i + 1)..shuffle(_random);
+
     for (int i = 0; i < count; i++) {
-      final name = names[_random.nextInt(names.length)].name;
+      final name = namePool[i % namePool.length];
       final voice = voices.isNotEmpty
           ? voices[_random.nextInt(voices.length)].value
           : null;
       final trait = traits.isNotEmpty
           ? traits[_random.nextInt(traits.length)].value
           : null;
-      final personalityId = personalities[_random.nextInt(personalities.length)].id;
+      final personalityId =
+          personalities[_random.nextInt(personalities.length)].id;
       final big5 = _rollBig5(persName[personalityId] ?? '');
 
       // Rarity = potansiyel aralığı
@@ -138,15 +164,15 @@ class CharacterGenerator {
       // SEÇME NOTU: en yüksek potansiyel (asıl yetenek) ağırlıklı,
       // biraz görünüş katkısı, üstüne ±10 gürültü → kesin tell değil.
       final int topPot = [vocalPot, dancePot, rapPot].reduce(max);
-      final double rawAud = topPot * 0.8 + visual * 0.2 + (_random.nextInt(21) - 10);
+      final double rawAud =
+          topPot * 0.8 + visual * 0.2 + (_random.nextInt(21) - 10);
       final int auditionScore = rawAud.round().clamp(1, 100);
 
       // İddia: gerçek YATKINLIĞA göre, %30 ters köşe
       final claim = _buildClaim(primary);
 
-      // Rastgele karakter görseli (assets/idols/1..45.png). Her üretimde farklı
-      // atanır → her kariyerde/elde farklı resimler farklı karakterlere gelir.
-      final imagePath = 'assets/idols/${_random.nextInt(idolImageCount) + 1}.png';
+      // Karakter görseli (1..60), karışık sırayla.
+      final imagePath = 'assets/idols/${faces[i % faces.length]}.png';
 
       newRoster.add(GeneratedCharactersCompanion.insert(
         careerId: careerId,
@@ -192,13 +218,13 @@ class CharacterGenerator {
   ({int o, int c, int e, int a, int n}) _rollBig5(String archetype) {
     // [Openness, Conscientiousness, Extraversion, Agreeableness, Neuroticism]
     const profiles = <String, List<int>>{
-      'Lider Ruhlu':    [60, 80, 75, 60, 30],
-      'Asi':            [75, 35, 65, 35, 70],
-      'İçine Dönük':    [55, 70, 25, 60, 55],
-      'Diva':           [60, 55, 85, 30, 65],
-      'Sıcakkanlı':     [55, 60, 70, 85, 35],
+      'Lider Ruhlu': [60, 80, 75, 60, 30],
+      'Asi': [75, 35, 65, 35, 70],
+      'İçine Dönük': [55, 70, 25, 60, 55],
+      'Diva': [60, 55, 85, 30, 65],
+      'Sıcakkanlı': [55, 60, 70, 85, 35],
       'Mükemmeliyetçi': [50, 90, 45, 55, 50],
-      'Serbest Ruhlu':  [85, 40, 60, 65, 45],
+      'Serbest Ruhlu': [85, 40, 60, 65, 45],
     };
     final base = profiles[archetype] ?? const [50, 50, 50, 50, 50];
     int jitter(int v) => (v + _random.nextInt(31) - 15).clamp(1, 99);
@@ -239,7 +265,8 @@ class CharacterGenerator {
 
     if (!isLying) {
       const bios = {
-        'Vokalist': 'Küçüklüğümden beri şarkı söylerim, sesime çok güveniyorum.',
+        'Vokalist':
+            'Küçüklüğümden beri şarkı söylerim, sesime çok güveniyorum.',
         'Dansçı': 'Müzik duyduğum an bedenim kendiliğinden hareket eder!',
         'Rapçi': 'Sözlerimle herkesi susturabilirim.',
       };

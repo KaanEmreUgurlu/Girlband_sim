@@ -1,13 +1,14 @@
-import java.io.FileInputStream
 import java.util.Properties
+import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
+    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Yükleme anahtarı (android/key.properties — repoya GİRMEZ)
+// İmzalama bilgileri (android/key.properties) — dosya varsa yükle.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
@@ -15,7 +16,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.example.girlband_sim"
+    namespace = "com.wolfpackstudios.girlbandsimulator"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -25,8 +26,7 @@ android {
     }
 
     defaultConfig {
-        // Play Store'daki KALICI uygulama kimliği — bir kez yayınlanınca değiştirilemez.
-        applicationId = "com.kaanemreugurlu.girlbandmenajer"
+        applicationId = "com.wolfpackstudios.girlbandsimulator"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -35,29 +35,30 @@ android {
 
     signingConfigs {
         create("release") {
-            keyAlias = keystoreProperties["keyAlias"] as String?
-            keyPassword = keystoreProperties["keyPassword"] as String?
-            storeFile = (keystoreProperties["storeFile"] as String?)?.let { file(it) }
-            storePassword = keystoreProperties["storePassword"] as String?
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = keystoreProperties["storeFile"]?.let { file(it) }
+                storePassword = keystoreProperties["storePassword"] as String
+            }
         }
     }
 
     buildTypes {
         release {
+            // key.properties varsa release imzasıyla, yoksa debug ile imzala.
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
-                // key.properties yoksa (başka makine) debug imzasıyla derlensin
                 signingConfigs.getByName("debug")
             }
         }
     }
 }
 
+// Eski kotlinOptions bloğu tamamen silindi, yerine modern toolchain eklendi
 kotlin {
-    compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-    }
+    jvmToolchain(17)
 }
 
 flutter {

@@ -37,12 +37,21 @@ part 'app_database.g.dart';
   Rivals,
   RivalMilestones,
   MonthlyStats,
+  WeeklyPlans,
+  AgencyStates,
+  RivalGroups,
+  RivalSongs,
+  StoryArcs,
+  IdolPerks,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
+  /// Testler için: bellek içi veritabanı ile açar.
+  AppDatabase.forTesting(super.executor);
+
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration {
@@ -60,6 +69,17 @@ class AppDatabase extends _$AppDatabase {
           batch.insertAll(cardPacks, startingPacks);
         });
       },
+      // Yalnızca yeni tablolar eklenir; eski kayıtlara dokunulmaz.
+      onUpgrade: (m, from, to) async {
+        if (from < 2) {
+          await m.createTable(weeklyPlans);
+          await m.createTable(agencyStates);
+          await m.createTable(rivalGroups);
+          await m.createTable(rivalSongs);
+          await m.createTable(storyArcs);
+          await m.createTable(idolPerks);
+        }
+      },
     );
   }
 
@@ -67,9 +87,16 @@ class AppDatabase extends _$AppDatabase {
   /// (isim/rarity/koç şablonu/rakip vb.) korunur. Ayarlardaki "sıfırla" kullanır.
   Future<void> resetAllData() async {
     await batch((b) {
+      b.deleteWhere(weeklyPlans, (_) => const Constant(true));
+      b.deleteWhere(agencyStates, (_) => const Constant(true));
+      b.deleteWhere(rivalGroups, (_) => const Constant(true));
+      b.deleteWhere(rivalSongs, (_) => const Constant(true));
+      b.deleteWhere(storyArcs, (_) => const Constant(true));
+      b.deleteWhere(idolPerks, (_) => const Constant(true));
       b.deleteWhere(eventAffectedIdols, (_) => const Constant(true));
       b.deleteWhere(events, (_) => const Constant(true));
       b.deleteWhere(achievements, (_) => const Constant(true));
+      b.deleteWhere(globalAchievements, (_) => const Constant(true));
       b.deleteWhere(socialPosts, (_) => const Constant(true));
       b.deleteWhere(transactions, (_) => const Constant(true));
       b.deleteWhere(songs, (_) => const Constant(true));
@@ -92,8 +119,8 @@ class AppDatabase extends _$AppDatabase {
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dbFolder = await getApplicationDocumentsDirectory();
-    // Şema değişti (cohortMonth eklendi) → temiz başlasın diye dosya adı v4.
-    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v21.sqlite'));
+    // Şema değişti (songs.monthsOnChart eklendi) → temiz başlasın diye dosya adı v22.
+    final file = File(p.join(dbFolder.path, 'girlband_sim_db_v22.sqlite'));
     return NativeDatabase.createInBackground(file);
   });
 }

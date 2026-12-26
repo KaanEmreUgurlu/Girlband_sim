@@ -11,7 +11,8 @@ class PersonalityTraits extends Table {
   TextColumn get description => text().nullable()();
   IntColumn get chemistryModifier => integer().withDefault(const Constant(0))();
   RealColumn get moodDecayRate => real().withDefault(const Constant(1.0))();
-  RealColumn get scandalChanceModifier => real().withDefault(const Constant(1.0))();
+  RealColumn get scandalChanceModifier =>
+      real().withDefault(const Constant(1.0))();
 }
 
 class NamePool extends Table {
@@ -59,7 +60,8 @@ class GeneratedCharacters extends Table {
 
   // Yatkınlık: en yüksek potansiyele sahip disiplin ('vocal'/'dance'/'rap').
   // Bu disiplinin koçundan daha çok faydalanır.
-  TextColumn get primaryDiscipline => text().withDefault(const Constant('vocal'))();
+  TextColumn get primaryDiscipline =>
+      text().withDefault(const Constant('vocal'))();
 
   // SEÇME NOTU: potansiyelin GÜRÜLTÜLÜ okuması (gizli ham puan).
   // Kampta harf notuna (S/A/B/C/D/F) çevrilip gösterilir; kesin sayı görünmez.
@@ -78,7 +80,8 @@ class GeneratedCharacters extends Table {
   // Açıklık: yaratıcılık/deneysellik | Özdisiplin: eğitim verimi
   // Dışadönüklük: sahne+PR | Uyumluluk: kimya | Nevrotiklik: skandal/ruh oynaklığı
   IntColumn get openness => integer().withDefault(const Constant(50))();
-  IntColumn get conscientiousness => integer().withDefault(const Constant(50))();
+  IntColumn get conscientiousness =>
+      integer().withDefault(const Constant(50))();
   IntColumn get extraversion => integer().withDefault(const Constant(50))();
   IntColumn get agreeableness => integer().withDefault(const Constant(50))();
   IntColumn get neuroticism => integer().withDefault(const Constant(50))();
@@ -91,11 +94,15 @@ class GeneratedCharacters extends Table {
       text().withDefault(const Constant('available'))();
 
   // SİS PERDESİ (Fog of War) VE TERS KÖŞE SİSTEMİ
-  TextColumn get claimedRole => text().withDefault(const Constant('Bilinmiyor'))();
+  TextColumn get claimedRole =>
+      text().withDefault(const Constant('Bilinmiyor'))();
   TextColumn get bioSnippet => text().nullable()();
-  BoolColumn get isVocalRevealed => boolean().withDefault(const Constant(false))();
-  BoolColumn get isDanceRevealed => boolean().withDefault(const Constant(false))();
-  BoolColumn get isRapRevealed => boolean().withDefault(const Constant(false))();
+  BoolColumn get isVocalRevealed =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get isDanceRevealed =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get isRapRevealed =>
+      boolean().withDefault(const Constant(false))();
 }
 
 // ============================================
@@ -105,11 +112,13 @@ class GeneratedCharacters extends Table {
 class PlayerCareers extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get careerNumber => integer()();
-  TextColumn get agencyName => text().withDefault(const Constant('Yıldız Ajans'))();
+  TextColumn get agencyName =>
+      text().withDefault(const Constant('Yıldız Ajans'))();
   // Oyun aşaması: recruiting (50→20 seçim) | elimination (20→6 eleme) | debuted
   TextColumn get phase => text().withDefault(const Constant('recruiting'))();
   DateTimeColumn get startedAt => dateTime()();
-  IntColumn get currentWeek => integer().withDefault(const Constant(1))(); // 1..4
+  IntColumn get currentWeek =>
+      integer().withDefault(const Constant(1))(); // 1..4
   IntColumn get currentMonth => integer().withDefault(const Constant(1))();
   IntColumn get currentYear => integer().withDefault(const Constant(1))();
   TextColumn get status => text().withDefault(const Constant('active'))();
@@ -127,7 +136,9 @@ class CurrencyWallets extends Table {
   IntColumn get premiumGems => integer().withDefault(const Constant(0))();
 
   @override
-  List<Set<Column>> get uniqueKeys => [{careerId}];
+  List<Set<Column>> get uniqueKeys => [
+        {careerId}
+      ];
 }
 
 class CareerHistories extends Table {
@@ -144,7 +155,9 @@ class CareerHistories extends Table {
   TextColumn get unlockedLegacyBonus => text().nullable()();
 
   @override
-  List<Set<Column>> get uniqueKeys => [{careerId}];
+  List<Set<Column>> get uniqueKeys => [
+        {careerId}
+      ];
 }
 
 // ============================================
@@ -184,11 +197,14 @@ class ChemistryRelations extends Table {
   IntColumn get idolBId => integer().references(PlayerIdols, #id)();
 
   IntColumn get chemistryScore => integer().withDefault(const Constant(0))();
-  TextColumn get relationshipType => text().withDefault(const Constant('neutral'))();
+  TextColumn get relationshipType =>
+      text().withDefault(const Constant('neutral'))();
   IntColumn get lastUpdatedMonth => integer()();
 
   @override
-  List<Set<Column>> get uniqueKeys => [{idolAId, idolBId}];
+  List<Set<Column>> get uniqueKeys => [
+        {idolAId, idolBId}
+      ];
 }
 
 // ============================================
@@ -206,9 +222,12 @@ class Groups extends Table {
   TextColumn get status => text().withDefault(const Constant('active'))();
 
   // Sosyal medya & itibar (PR sistemi)
-  IntColumn get reputation => integer().withDefault(const Constant(50))();   // 0..100 kamuoyu algısı
-  IntColumn get socialFollowers => integer().withDefault(const Constant(5000))();
-  IntColumn get scandalHeat => integer().withDefault(const Constant(0))();  // 0..100, her ay azalır
+  IntColumn get reputation =>
+      integer().withDefault(const Constant(50))(); // 0..100 kamuoyu algısı
+  IntColumn get socialFollowers =>
+      integer().withDefault(const Constant(5000))();
+  IntColumn get scandalHeat =>
+      integer().withDefault(const Constant(0))(); // 0..100, her ay azalır
 
   // Konser / tur cooldown takibi (mutlak ay = (yıl-1)*12 + ay)
   IntColumn get lastConcertMonth => integer().nullable()();
@@ -252,6 +271,8 @@ class Songs extends Table {
   IntColumn get peakChartPosition => integer().nullable()();
   IntColumn get currentChartPosition => integer().nullable()();
   IntColumn get totalStreams => integer().withDefault(const Constant(0))();
+  // Kaç ay listede kaldı (her ay listedeyken +1) — "3 ay listede" başarımı için
+  IntColumn get monthsOnChart => integer().withDefault(const Constant(0))();
   // Seçilen söz profilinin adı — chart drift hızını belirler
   TextColumn get lyricProfile => text().nullable()();
   // Bir albüme dahil edildiyse o albümün id'si (yoksa null = single)
@@ -304,7 +325,8 @@ class Transactions extends Table {
   IntColumn get absMonth => integer()(); // gruplama (mutlak ay)
   IntColumn get displayMonth => integer()(); // 1..12
   IntColumn get year => integer()();
-  TextColumn get category => text()(); // song|album|concert|tour|pr|vacation|salary_idol|salary_coach|broadcast|stream|sponsor|event
+  TextColumn get category =>
+      text()(); // song|album|concert|tour|pr|vacation|salary_idol|salary_coach|broadcast|stream|sponsor|event
   TextColumn get label => text()();
   IntColumn get amount => integer()(); // + gelir, - gider
 }
@@ -332,7 +354,7 @@ class Coaches extends Table {
   IntColumn get careerId => integer().references(PlayerCareers, #id)();
   TextColumn get name => text()();
   TextColumn get discipline => text()(); // 'vocal' | 'dance' | 'rap'
-  IntColumn get quality => integer()();      // eğitim gücü (örn. 3..7)
+  IntColumn get quality => integer()(); // eğitim gücü (örn. 3..7)
   IntColumn get monthlySalary => integer()(); // her ay bütçeden düşer
   BoolColumn get isHired => boolean().withDefault(const Constant(false))();
 }
@@ -361,22 +383,26 @@ class PackPoolItems extends Table {
 // RASTGELE OLAYLAR
 // ============================================
 
-@TableIndex(name: 'idx_events_career_month', columns: {#careerId, #monthOccurred})
+@TableIndex(
+    name: 'idx_events_career_month', columns: {#careerId, #monthOccurred})
 class Events extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get careerId => integer().references(PlayerCareers, #id)();
   IntColumn get groupId => integer().nullable().references(Groups, #id)();
-  TextColumn get eventType => text()(); // template anahtarı (karar seçenekleri için)
+  TextColumn get eventType =>
+      text()(); // template anahtarı (karar seçenekleri için)
   TextColumn get category => text().withDefault(const Constant('general'))();
   // intra_group | company | rival | pr | social | news
   TextColumn get title => text()();
   TextColumn get description => text().nullable()();
   IntColumn get monthOccurred => integer()();
   IntColumn get impactValue => integer().withDefault(const Constant(0))();
-  BoolColumn get requiresDecision => boolean().withDefault(const Constant(false))();
+  BoolColumn get requiresDecision =>
+      boolean().withDefault(const Constant(false))();
   BoolColumn get resolved => boolean().withDefault(const Constant(false))();
   TextColumn get resolutionChoice => text().nullable()();
-  TextColumn get resolutionOutcome => text().nullable()(); // seçim sonrası gösterilen sonuç
+  TextColumn get resolutionOutcome =>
+      text().nullable()(); // seçim sonrası gösterilen sonuç
 }
 
 class EventAffectedIdols extends Table {
@@ -420,4 +446,66 @@ class MonthlyStats extends Table {
   IntColumn get fanbaseSize => integer()();
   IntColumn get avgChemistry => integer().nullable()();
   IntColumn get avgMood => integer().nullable()();
+}
+
+// ============================================
+// SÜRÜM 2: haftalık program, canlı rakipler, üye hikâyeleri
+// ============================================
+
+/// Üyenin haftayı geçirdiği oda (kayıt yoksa prova).
+class WeeklyPlans extends Table {
+  IntColumn get idolId => integer().references(PlayerIdols, #id)();
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  TextColumn get activity => text()();
+  @override
+  Set<Column> get primaryKey => {idolId};
+}
+
+class AgencyStates extends Table {
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  IntColumn get studioPoints => integer().withDefault(const Constant(0))();
+  @override
+  Set<Column> get primaryKey => {careerId};
+}
+
+class RivalGroups extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  TextColumn get rivalKey => text()();
+  IntColumn get heat => integer().withDefault(const Constant(20))(); // 0..100
+  IntColumn get lastReleaseWeek => integer().withDefault(const Constant(0))();
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {careerId, rivalKey}
+      ];
+}
+
+class RivalSongs extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  TextColumn get rivalKey => text()();
+  TextColumn get title => text()();
+  IntColumn get quality => integer()();
+  IntColumn get releaseWeek => integer()();
+  IntColumn get position => integer().nullable()(); // null: listeden düştü
+}
+
+class StoryArcs extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get careerId => integer().references(PlayerCareers, #id)();
+  TextColumn get storyKey => text()();
+  IntColumn get idolId => integer().references(PlayerIdols, #id)();
+  @ReferenceName('storyPartner')
+  IntColumn get partnerId =>
+      integer().nullable().references(PlayerIdols, #id)();
+  TextColumn get node => text()(); // sıradaki bölüm
+  IntColumn get nextWeek => integer()(); // mutlak hafta
+  TextColumn get status => text().withDefault(const Constant('active'))();
+}
+
+class IdolPerks extends Table {
+  IntColumn get idolId => integer().references(PlayerIdols, #id)();
+  TextColumn get perkKey => text()();
+  @override
+  Set<Column> get primaryKey => {idolId, perkKey};
 }

@@ -1,129 +1,74 @@
-// Öğrenci No: 202313171033
-// Girlband oyun teması: bordo + mor + altın tonları, gradient başlıklar,
-// derinlik/gölge, oyunsu "chunky" butonlar. Açık kartlar (okunur) + zengin
-// vurgular (premium oyun hissi).
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import '../pixel/pixel.dart';
+import '../pixel/ui.dart' show PixelBorder;
+
+/// Tek görünüm: neon pembe/mor/mavi pop gecesi. Yumuşak gradyan, bulanık gölge
+/// ve büyük yuvarlak köşe yok (bkz. docs/superpowers/specs).
 class AppColors {
   AppColors._();
 
-  /// Koyu tema aktif mi? Ayarlar'dan değişir (darkThemeProvider ile senkron).
-  /// TAM koyu tema: zemin + kartlar + dialog/sheet yüzeyleri + metinler.
-  /// MaterialApp key'i tema değişince ağacı yeniden kurar → getterlar tazelenir.
-  static bool dark = false;
+  /// Köşe yarıçapı: piksel görünümü için neredeyse köşeli.
+  static const radius = 2.0;
 
-  // ── Zemin & yüzeyler (temaya göre) ──
-  static Color get background =>
-      dark ? const Color(0xFF1D0E23) : const Color(0xFFF1E3F0);
-  static Color get surface =>
-      dark ? const Color(0xFF2D1733) : const Color(0xFFFFFFFF); // kart
-  static Color get surfaceHigh =>
-      dark ? const Color(0xFF3E2246) : const Color(0xFFF4E7F0);
-  static Color get border =>
-      dark ? const Color(0xFF503058) : const Color(0xFFEAD3E2);
-  // ink = yüzey üstü ana metin/çerçeve rengi (koyuda açığa döner)
-  static Color get ink =>
-      dark ? const Color(0xFFF4EAF6) : const Color(0xFF2E1226);
-  /// HER ZAMAN koyu mürekkep — altın zemin gibi açık vurgular üstündeki
-  /// metinler için (tab hapı, Hafta butonu). Temayla DEĞİŞMEZ.
-  static const inkAlways = Color(0xFF2E1226);
+  static const background = Color(0xFF1C1048);
+  static const surface = Color(0xFF2C1560);
+  static const surfaceHigh = Color(0xFF3D2080);
+  static const surfaceGlass = surface;
+  static const border = Color(0xFF7A48B8);
+  static const borderStrong = secondary;
+  static const ink = Color(0xFFFFFFFF);
+  static const inkAlways = Color(0xFF2A0F3E);
 
-  // ── Marka vurguları (bordo + mor + altın) — iki temada aynı ──
-  static const bordo = Color(0xFF7C1F46); // derin şarap bordosu
-  static const primary = Color(0xFF7E2A9C); // zengin orkide-mor
-  static const secondary = Color(0xFFE5447F); // gül-magenta vurgu
-  static const accentBlue = Color(0xFF6D5BD0); // serin mor-mavi vurgu
-  static const accentCyan = Color(0xFF21B5C4);
-  static const gold = Color(0xFFF2B544); // altın (premium/legendary)
+  static const bordo = Color(0xFFA81C74);
+  static const primary = Color(0xFFB45CF0);
+  static const secondary = Color(0xFFFF4FA8);
+  static const accentBlue = Color(0xFF4FA2F8);
+  static const accentCyan = Color(0xFF6CF0E0);
+  static const gold = Color(0xFFFFD04C);
 
-  // ── Metin (temaya göre) — koyuda BELİRGİN açık ──
-  static Color get textPrimary =>
-      dark ? const Color(0xFFF8F1FA) : const Color(0xFF2E1226);
-  static Color get textSecondary =>
-      dark ? const Color(0xFFD6C2DF) : const Color(0xFF8A6E81);
+  static const textPrimary = Color(0xFFFFFFFF);
+  static const textSecondary = Color(0xFFE2C8F8);
+  static const textTertiary = Color(0xFFB89CDC);
+  static const action = Color(0xFFFFB0D8);
 
-  /// Buton/link metin rengi — koyuda parlak orkide (koyu mor okunmuyor).
-  static Color get action =>
-      dark ? const Color(0xFFE0A9EF) : primary;
+  static const rarityCommon = Color(0xFFB0B4DC);
+  static const rarityRare = Color(0xFF4FC4FF);
+  static const rarityEpic = Color(0xFFC878FF);
+  static const rarityLegendary = Color(0xFFFFD04C);
+  static const success = Color(0xFF3CDC9C);
+  static const danger = Color(0xFFFF6480);
+  static const warning = Color(0xFFFFD04C);
 
-  // ── Rarity ──
-  static const rarityCommon = Color(0xFF9AA3AF);
-  static const rarityRare = Color(0xFF3DA5E0);
-  static const rarityEpic = Color(0xFFA24CE0);
-  static const rarityLegendary = Color(0xFFF2B544);
+  /// Düz renk bant (Gradient bekleyen bileşenler için).
+  static LinearGradient flat(Color c) => LinearGradient(colors: [c, c]);
 
-  // ── Durum ──
-  static const success = Color(0xFF2FA86A);
-  static const danger = Color(0xFFE5484D);
-  static const warning = Color(0xFFF2B544);
-
-  // ── Gradyanlar ──
-  // Başlık/appbar gradyanı: bordo → mor → orkide (koyuda derin kadife tonlar)
-  static const _headerGradientLight = LinearGradient(
-    colors: [Color(0xFF6E1838), Color(0xFF8C2470), primary],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-  static const _headerGradientDark = LinearGradient(
-    colors: [Color(0xFF43102A), Color(0xFF521743), Color(0xFF48155C)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-  static LinearGradient get headerGradient =>
-      dark ? _headerGradientDark : _headerGradientLight;
-  // Birincil buton gradyanı: mor → magenta
-  static const buttonGradient = LinearGradient(
-    colors: [primary, secondary],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-  // Altın gradyanı (ödül/legendary)
-  static const goldGradient = LinearGradient(
-    colors: [Color(0xFFF7C95A), Color(0xFFE39B22)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-  // Zemin gradyanı — AÇIK mor-blush sahne (beyaz kartlar üstte "yüzer")
-  static const _bgGradientLight = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
+  static const holoGradient = LinearGradient(
     colors: [
-      Color(0xFFF7EAF5), // açık blush-lavanta
-      Color(0xFFF1E3F0), // belirgin mor-lavanta zemin
-      Color(0xFFEAD9EC), // hafif daha mor
-      Color(0xFFF4E7F0), // yumuşak açık mor
+      Color(0xFFFF9EE0), Color(0xFFFF9EE0), //
+      Color(0xFFFFD34D), Color(0xFFFFD34D),
+      Color(0xFF9EF0FF), Color(0xFF9EF0FF),
+      Color(0xFFC158FF), Color(0xFFC158FF),
     ],
-    stops: [0.0, 0.4, 0.7, 1.0],
+    stops: [0, .25, .25, .5, .5, .75, .75, 1],
   );
-  // KOYU tema zemini — gece sahnesi: koyu bordo → şarap moru → zifiri
-  static const _bgGradientDark = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [
-      Color(0xFF23040F), // koyu bordo-siyah
-      Color(0xFF41103F), // şarap moru
-      Color(0xFF2A0A33), // koyu mor
-      Color(0xFF10020F), // zifiri
-    ],
-    stops: [0.0, 0.42, 0.72, 1.0],
-  );
-  static LinearGradient get bgGradient =>
-      dark ? _bgGradientDark : _bgGradientLight;
+  static const headerGradient =
+      LinearGradient(colors: [Color(0xFF8A1C78), Color(0xFF8A1C78)]);
+  static const buttonGradient =
+      LinearGradient(colors: [Color(0xFFE83A94), Color(0xFFE83A94)]);
+  static const goldGradient = LinearGradient(colors: [gold, gold]);
 
-  // ── Zemin ÜSTÜNDEKİ gevşek metinler (kart dışı) — temaya göre değişir ──
-  static Color get onBgStrong => dark ? Colors.white : textPrimary;
-  static Color get onBgSoft => dark ? const Color(0xFFDCC9E4) : textSecondary;
-  static Color get onBgAccent => dark ? gold : bordo;
+  static const onBgStrong = Colors.white;
+  static const onBgSoft = textSecondary;
+  static const onBgAccent = gold;
 }
 
 class AppTheme {
   AppTheme._();
 
-  static ThemeData get light {
-    final base = ThemeData.light(useMaterial3: true);
+  static ThemeData light(double unit) {
+    final base = ThemeData.dark(useMaterial3: true);
     return base.copyWith(
-      // Şeffaf: gerçek zemin MaterialApp.builder'daki GameBackground gradyanı
       scaffoldBackgroundColor: Colors.transparent,
       colorScheme: base.colorScheme.copyWith(
         primary: AppColors.primary,
@@ -133,109 +78,220 @@ class AppTheme {
       ),
       cardColor: AppColors.surface,
       cardTheme: CardThemeData(
-        color: AppColors.surface,
-        elevation: 3,
-        shadowColor: AppColors.primary.withAlpha(40),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+        color: AppColors.surface.withAlpha(225),
+        elevation: 0,
+        shape: const PixelBorder(
           side: BorderSide(color: AppColors.border, width: 1.5),
         ),
       ),
-      textTheme: GoogleFonts.baloo2TextTheme(base.textTheme).copyWith(
-        displayLarge: GoogleFonts.baloo2(fontSize: 38, fontWeight: FontWeight.w700, color: AppColors.textPrimary, letterSpacing: 1.2),
-        displayMedium: GoogleFonts.baloo2(fontSize: 27, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-        headlineMedium: GoogleFonts.baloo2(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-        headlineSmall: GoogleFonts.baloo2(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-        titleMedium: GoogleFonts.baloo2(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-        bodyLarge: GoogleFonts.baloo2(fontSize: 16, color: AppColors.textPrimary, height: 1.45, fontWeight: FontWeight.w500),
-        bodyMedium: GoogleFonts.baloo2(fontSize: 14, color: AppColors.textSecondary, height: 1.4, fontWeight: FontWeight.w400),
-        labelLarge: GoogleFonts.baloo2(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 0.3),
-      ),
+      // Yuvarlak, oyunsu, samimi bir tip ölçeği — genç/fandom kitlesine hitap eder.
+      textTheme: base.textTheme
+          .apply(
+              fontFamily: 'Baloo2',
+              bodyColor: AppColors.textPrimary,
+              displayColor: AppColors.textPrimary)
+          .copyWith(
+            displayLarge: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 38,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+                letterSpacing: 1.2),
+            displayMedium: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 27,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary),
+            headlineMedium: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary),
+            headlineSmall: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary),
+            titleMedium: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary),
+            bodyLarge: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 16,
+                color: AppColors.textPrimary,
+                height: 1.45,
+                fontWeight: FontWeight.w500),
+            bodyMedium: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 14,
+                color: AppColors.textSecondary,
+                height: 1.4,
+                fontWeight: FontWeight.w400),
+            labelLarge: const TextStyle(
+                fontFamily: 'Baloo2',
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.3),
+          ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle: GoogleFonts.baloo2(fontSize: 15, fontWeight: FontWeight.w600),
-          elevation: 3,
-          shadowColor: AppColors.primary.withAlpha(110),
+          shape: const PixelBorder(
+              bevel: true, side: BorderSide(color: AppColors.inkAlways)),
+          textStyle: const TextStyle(
+              fontFamily: 'Baloo2', fontSize: 15, fontWeight: FontWeight.w700),
+          elevation: 0,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.action,
-          backgroundColor: AppColors.surface,
-          side: BorderSide(color: AppColors.action, width: 2),
+          backgroundColor: AppColors.surfaceHigh.withAlpha(150),
+          side: const BorderSide(color: AppColors.action, width: 2),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle: GoogleFonts.baloo2(fontSize: 14, fontWeight: FontWeight.w600),
+          shape: const PixelBorder(),
+          textStyle: const TextStyle(
+              fontFamily: 'Baloo2', fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.action,
-          textStyle: GoogleFonts.baloo2(fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+              fontFamily: 'Baloo2', fontWeight: FontWeight.w600),
         ),
       ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: AppColors.primary,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.baloo2(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white, letterSpacing: 0.3),
-        iconTheme: const IconThemeData(color: Colors.white),
+        titleTextStyle: TextStyle(
+            fontFamily: 'Baloo2',
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+            letterSpacing: 0.3),
+        iconTheme: IconThemeData(color: Colors.white),
       ),
-      snackBarTheme: SnackBarThemeData(
+      snackBarTheme: const SnackBarThemeData(
         backgroundColor: AppColors.inkAlways,
-        contentTextStyle: GoogleFonts.baloo2(color: Colors.white, fontWeight: FontWeight.w500),
+        contentTextStyle: TextStyle(
+            fontFamily: 'Baloo2',
+            color: Colors.white,
+            fontWeight: FontWeight.w500),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: PixelBorder(),
       ),
-      dialogTheme: DialogThemeData(
+      dialogTheme: const DialogThemeData(
         backgroundColor: AppColors.surface,
-        elevation: 12,
-        shadowColor: AppColors.bordo.withAlpha(80),
-        titleTextStyle: GoogleFonts.baloo2(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.ink),
-        contentTextStyle: GoogleFonts.baloo2(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.ink, height: 1.4),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: AppColors.border, width: 1.5),
+        elevation: 0,
+        titleTextStyle: TextStyle(
+            fontFamily: 'Baloo2',
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink),
+        contentTextStyle: TextStyle(
+            fontFamily: 'Baloo2',
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: AppColors.ink,
+            height: 1.4),
+        shape: PixelBorder(
+          side: BorderSide(color: AppColors.secondary, width: 2),
         ),
       ),
-      bottomSheetTheme: BottomSheetThemeData(
+      bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
+        shape: PixelBorder(side: BorderSide(color: AppColors.secondary)),
       ),
+      actionIconTheme: ActionIconThemeData(
+          backButtonIconBuilder: (_) =>
+              const PixelIcon(PixelGlyph.back, color: Colors.white)),
       dividerTheme:
-          DividerThemeData(color: AppColors.border, thickness: 1.5),
+          const DividerThemeData(color: AppColors.border, thickness: 1.5),
       progressIndicatorTheme:
           const ProgressIndicatorThemeData(color: AppColors.primary),
       tabBarTheme: TabBarThemeData(
         labelColor: Colors.white,
-        unselectedLabelColor: Colors.white.withAlpha(150),
+        unselectedLabelColor: Colors.white.withAlpha(160),
         indicatorColor: AppColors.gold,
         indicatorSize: TabBarIndicatorSize.label,
-        labelStyle: GoogleFonts.baloo2(fontWeight: FontWeight.w700, fontSize: 12),
-        unselectedLabelStyle: GoogleFonts.baloo2(fontWeight: FontWeight.w500, fontSize: 12),
+        labelStyle: const TextStyle(
+            fontFamily: 'Baloo2', fontWeight: FontWeight.w700, fontSize: 13),
+        unselectedLabelStyle: const TextStyle(
+            fontFamily: 'Baloo2', fontWeight: FontWeight.w500, fontSize: 13),
       ),
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: AppColors.surfaceHigh,
-        selectedColor: AppColors.primary.withAlpha(40),
-        side: BorderSide(color: AppColors.border),
-        labelStyle: GoogleFonts.baloo2(fontWeight: FontWeight.w600, color: AppColors.ink),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        selectedColor: AppColors.primary.withAlpha(50),
+        side: const BorderSide(color: AppColors.border),
+        labelStyle: const TextStyle(
+            fontFamily: 'Baloo2',
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink),
+        shape: const PixelBorder(),
       ),
     );
   }
 
   static Color rarityColor(String name) {
     switch (name) {
-      case 'rare': return AppColors.rarityRare;
-      case 'epic': return AppColors.rarityEpic;
-      case 'legendary': return AppColors.rarityLegendary;
-      default: return AppColors.rarityCommon;
+      case 'rare':
+        return AppColors.rarityRare;
+      case 'epic':
+        return AppColors.rarityEpic;
+      case 'legendary':
+        return AppColors.rarityLegendary;
+      default:
+        return AppColors.rarityCommon;
+    }
+  }
+
+  /// Photocard hissi veren nadirlik halkası/kenarlığı. Legendary'de gerçek
+  /// bir holografik (gökkuşağı) ışık kayması, diğerlerinde nadirlik rengiyle
+  /// uyumlu iki tonlu bir gradyan döner.
+  static Gradient rarityGradient(String name) {
+    switch (name) {
+      case 'legendary':
+        return AppColors.holoGradient;
+      case 'epic':
+        return const LinearGradient(
+          colors: [AppColors.rarityEpic, AppColors.rarityEpic],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+      case 'rare':
+        return const LinearGradient(
+          colors: [AppColors.rarityRare, AppColors.rarityRare],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+      default:
+        return const LinearGradient(
+          colors: [AppColors.rarityCommon, AppColors.rarityCommon],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+    }
+  }
+
+  static String rarityLabel(String name) {
+    switch (name) {
+      case 'rare':
+        return 'RARE';
+      case 'epic':
+        return 'EPIC';
+      case 'legendary':
+        return 'LEGENDARY';
+      default:
+        return 'COMMON';
     }
   }
 }

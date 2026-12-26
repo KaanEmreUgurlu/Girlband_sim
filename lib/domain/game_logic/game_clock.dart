@@ -13,6 +13,9 @@ import 'event_engine.dart';
 import 'achievement_manager.dart';
 import 'global_achievement_manager.dart';
 import 'social_manager.dart';
+import 'program_manager.dart';
+import 'rival_manager.dart';
+import 'story_manager.dart';
 
 final gameClockProvider = Provider<GameClock>((ref) {
   return GameClock(ref.watch(databaseProvider));
@@ -47,9 +50,13 @@ class GameClock {
   }
 
   Future<int> startNewCareer(
-      {String agencyName = 'Yıldız Ajans',
-      int budget = startingCapital,
-      String difficulty = 'medium'}) async {
+          {String agencyName = 'Yıldız Ajans',
+          int budget = startingCapital,
+          String difficulty = 'medium'}) =>
+      db.transaction(() => _startNewCareer(agencyName, budget, difficulty));
+
+  Future<int> _startNewCareer(
+      String agencyName, int budget, String difficulty) async {
     // Aktif kariyer(ler)i önce arşivle, sonra kapat
     final actives = await (db.select(db.playerCareers)
           ..where((t) => t.status.equals('active')))
@@ -111,7 +118,12 @@ class GameClock {
   /// - Ay sınırında (her 4. hafta): eğitim, maaş, gelir, kimya, popülarite,
   ///   sezon hesabı, borç/çöküş kontrolü.
   /// Eğitim/olay özetini döndürür.
-  Future<TrainingReport> advanceWeek(PlayerCareer currentCareer) async {
+  Future<TrainingReport> advanceWeek(PlayerCareer currentCareer) =>
+      // Tek işlem: yarıda kesilirse (uygulama kapanması vb.) hafta geri alınır,
+      // yarım işlenmiş ay kalmaz.
+      db.transaction(() => _advanceWeek(currentCareer));
+
+  Future<TrainingReport> _advanceWeek(PlayerCareer currentCareer) async {
     int nextWeek = currentCareer.currentWeek + 1;
     int nextMonth = currentCareer.currentMonth;
     int nextYear = currentCareer.currentYear;
@@ -126,6 +138,9 @@ class GameClock {
       }
     }
 
+    // Tüm kayıtlar MUTLAK ay kullanır (yıl geçince de sıralı ve doğru kalır)
+    final absMonth = (nextYear - 1) * 12 + nextMonth;
+
     final report = TrainingReport();
     report.isNewMonth = isNewMonth;
 
@@ -134,42 +149,45 @@ class GameClock {
     final startFollowers = startGroup?.socialFollowers ?? 0;
 
     // ── HER HAFTA: GELİŞİM (eğitim) ──
-    report.totalGain = await _training.runWeeklyTraining(currentCareer.id);
+    final program = ProgramManager(db);
+    final away = await program.awayFromPractice(currentCareer.id);
+    report.totalGain =
+        await _training.runWeeklyTraining(currentCareer.id, away: away);
+    report.programNotes = await program.applyWeek(currentCareer.id);
 
     // ── AY SINIRI: ekonomi (gelir+maaş), kimya, popülarite ──
     if (isNewMonth) {
-      final eco =
-          await _training.runMonthlyEconomy(currentCareer.id, nextMonth);
+      final eco = await _training.runMonthlyEconomy(currentCareer.id, absMonth);
       _copyMonthlyInto(report, eco);
 
-      await _chemistry.updateMonthlyChemistry(currentCareer.id, nextMonth);
+      await _chemistry.updateMonthlyChemistry(currentCareer.id, absMonth);
 
       if (report.idolSalaryDebt > 0) {
-        report.groupDisbanded = await _group.handleDebtAndCheckDisband(
-            currentCareer.id, nextMonth);
+        report.groupDisbanded =
+            await _group.handleDebtAndCheckDisband(currentCareer.id, absMonth);
       }
 
       if (!report.groupDisbanded) {
         // Önce bireysel şöhret + iç rekabet, sonra trajektori (star power için)
         await _group.updateMemberPopularityAndRivalry(
-            currentCareer.id, nextMonth);
+            currentCareer.id, absMonth);
         final songBonus =
             await _songs.computeMonthlySongPopBonus(currentCareer.id);
-        await _group.advanceGroupTrajectory(currentCareer.id, nextMonth,
+        await _group.advanceGroupTrajectory(currentCareer.id, absMonth,
             songBonus: songBonus);
 
         // Yıl sonu (yeni yıla geçildi) → ödül töreni
         if (nextMonth == 1) {
-          final award =
-              await _group.runYearEndAwards(currentCareer.id, nextMonth, nextYear);
+          final award = await _group.runYearEndAwards(
+              currentCareer.id, nextMonth, nextYear);
           report.awardWon = award.won;
           report.awardTitle = award.title;
 
           // Zafer: ödül kazandın VE rakibi geçtin → kariyeri taçlandırma teklifi
           if (award.won) {
             final g = await _group.getActiveGroup(currentCareer.id);
-            final rival = await _group
-                .rivalStatusAt((nextYear - 1) * 12 + nextMonth);
+            final rival =
+                await _group.rivalStatusAt((nextYear - 1) * 12 + nextMonth);
             if (g != null && g.totalPopularity >= rival.popularity) {
               report.victoryAvailable = true;
             }
@@ -179,37 +197,50 @@ class GameClock {
     }
 
     // ── PRE-DEBUT: stajyer pazarı (popüler aday başka ajansa kaçabilir) ──
-    await _processTraineeMarket(currentCareer.id, nextMonth);
+    await _processTraineeMarket(currentCareer.id, absMonth);
 
     // ── HER HAFTA: chart + olaylar ──
     if (!report.groupDisbanded) {
-      await _songs.advanceWeeklyCharts(currentCareer.id, nextMonth);
+      await _songs.advanceWeeklyCharts(currentCareer.id, absMonth);
 
-      final evt = await _events.generateWeeklyEvents(currentCareer.id,
-          nextMonth, isNewMonth);
+      final evt = await _events.generateWeeklyEvents(
+          currentCareer.id, absMonth, isNewMonth);
       report.eventHeadlines = evt.headlines;
       report.pendingDecisions = evt.pending;
+
+      final thisWeek = (absMonth - 1) * 4 + nextWeek;
+      final rivalNews = await RivalManager(db)
+          .advanceWeek(currentCareer.id, thisWeek, absMonth);
+      final story = await StoryManager(db)
+          .advanceWeek(currentCareer.id, thisWeek, absMonth);
+      report.eventHeadlines = [
+        ...evt.headlines,
+        ...rivalNews,
+        if (story != null) story
+      ];
+      report.pendingDecisions =
+          await _events.pendingDecisionCount(currentCareer.id);
 
       // Ay sınırında: önce yüksek skandal baskısı (kimya/moral/sadakat aşınır)
       if (isNewMonth) {
         report.scandalPressure =
-            await _group.applyScandalPressure(currentCareer.id, nextMonth);
+            await _group.applyScandalPressure(currentCareer.id, absMonth);
 
         // Moral 20 altı uyarılar (popup) + moral 10 altı "ayrılmak istiyor" kararı
         report.lowMoraleWarnings =
             await _events.lowMoraleMembers(currentCareer.id);
-        await _events.maybeGenerateMoraleQuit(currentCareer.id, nextMonth);
+        await _events.maybeGenerateMoraleQuit(currentCareer.id, absMonth);
 
         // Düşük sadakatli üyeler ayrılabilir / grup dağılabilir
-        final dep = await _group.checkMemberDepartures(
-            currentCareer.id, nextMonth);
+        final dep =
+            await _group.checkMemberDepartures(currentCareer.id, absMonth);
         report.departedMembers = dep.departed;
         if (dep.disbanded) report.groupDisbanded = true;
 
         // Skandal ısısı kritikse grup dağılır
         if (!report.groupDisbanded) {
           final scandalDead =
-              await _group.checkScandalCollapse(currentCareer.id, nextMonth);
+              await _group.checkScandalCollapse(currentCareer.id, absMonth);
           if (scandalDead) report.groupDisbanded = true;
         }
       }
@@ -217,32 +248,50 @@ class GameClock {
 
     // Başarımlar (her hafta kontrol — yeni açılanlar rapora)
     if (!report.groupDisbanded) {
-      final absMonth = (nextYear - 1) * 12 + nextMonth;
       report.newAchievements =
           await _achievements.checkAndUnlock(currentCareer.id, absMonth);
 
       // Genel (kalıcı) başarımlar + ANA HEDEF: tüm kariyer başarımları
       report.newGlobalAchievements =
           await _globalAch.checkDuringPlay(currentCareer.id);
-      final careerAchCount =
-          (await _achievements.getForCareer(currentCareer.id)).length;
-      // "Koleksiyoncu" bu turda açıldıysa oyun KAZANILDI sayılır
-      report.careerGoalReached = report.newGlobalAchievements
-              .contains(GlobalAchievementManager.titleOf('completionist')) &&
-          careerAchCount >= AchievementManager.defs.length;
+      final careerKeys = (await _achievements.getForCareer(currentCareer.id))
+          .map((a) => a.achKey)
+          .toSet();
+      // ANA HEDEF: tüm ÇEKİRDEK başarımlar açıldı. Kariyer başına BİR KEZ
+      // kutlanır; kayıtlı olay kalıcı işarettir (genel "Koleksiyoncu"
+      // başarımı önceki bir kariyerde açılmış olabilir).
+      if (AchievementManager.coreKeys.every(careerKeys.contains)) {
+        final celebrated = await (db.select(db.events)
+              ..where((t) =>
+                  t.careerId.equals(currentCareer.id) &
+                  t.eventType.equals('career_goal'))
+              ..limit(1))
+            .getSingleOrNull();
+        if (celebrated == null) {
+          report.careerGoalReached = true;
+          await db.into(db.events).insert(EventsCompanion.insert(
+                careerId: currentCareer.id,
+                eventType: 'career_goal',
+                category: const Value('award'),
+                title: '🎉 Ana Hedef Tamamlandı!',
+                description: const Value(
+                    'Bir kariyerde tüm çekirdek başarımları açtın.'),
+                monthOccurred: absMonth,
+                resolved: const Value(true),
+              ));
+        }
+      }
 
       // Sosyal medya: her hafta yeni yorumlar BİRİKİR (debüt sonrası)
       final absWeek = (nextYear - 1) * 48 + (nextMonth - 1) * 4 + nextWeek;
-      await _social.generateWeeklyPosts(
-          currentCareer.id, absMonth, absWeek);
+      await _social.generateWeeklyPosts(currentCareer.id, absMonth, absWeek);
 
       // Ay sonu: garip aylık ödüller + gazete manşeti (bazen)
       if (isNewMonth) {
-        report.monthlyAward =
-            await _group.maybeMonthlyAward(
-                currentCareer.id, (nextYear - 1) * 12 + nextMonth);
+        report.monthlyAward = await _group.maybeMonthlyAward(
+            currentCareer.id, (nextYear - 1) * 12 + nextMonth);
         report.newspaperHeadline =
-            await _group.maybeNewspaperHeadline(currentCareer.id, nextMonth);
+            await _group.maybeNewspaperHeadline(currentCareer.id, absMonth);
       }
     }
 
@@ -274,8 +323,8 @@ class GameClock {
   /// dolduysa pazar kapanır.
   Future<void> _processTraineeMarket(int careerId, int month) async {
     final group = await (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
     if (group != null) return; // grup kuruldu → pazar kapalı
@@ -304,8 +353,8 @@ class GameClock {
     final leaver = pool.first;
     await (db.update(db.generatedCharacters)
           ..where((t) => t.id.equals(leaver.id)))
-        .write(const GeneratedCharactersCompanion(
-            recruitStatus: Value('left')));
+        .write(
+            const GeneratedCharactersCompanion(recruitStatus: Value('left')));
 
     await db.into(db.events).insert(EventsCompanion.insert(
           careerId: careerId,

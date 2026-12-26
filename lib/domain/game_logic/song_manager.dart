@@ -6,13 +6,16 @@ import '../../data/database/app_database.dart';
 import 'group_manager.dart';
 import 'social_manager.dart';
 import 'ledger.dart';
+import 'perks.dart';
+import 'program_manager.dart';
+import 'rival_manager.dart';
 
 // ─── Seçim modelleri ──────────────────────────────────────────────────────────
 
 class TitleOption {
   final String title;
   final int qualityBonus; // nihai kaliteye eklenir
-  final String hint;      // oyuncuya gösterilen kısa açıklama
+  final String hint; // oyuncuya gösterilen kısa açıklama
 
   const TitleOption({
     required this.title,
@@ -27,7 +30,7 @@ class LyricOption {
   final int qualityBonus;
   final int driftPerMonth; // chart'tan kayma hızı (düşük = uzun ömür)
   final double scandalChance;
-  final bool isRisky;       // kullanıcıya risk uyarısı göster
+  final bool isRisky; // kullanıcıya risk uyarısı göster
   final bool coachRecommended;
   final IconData icon;
   final Color color;
@@ -107,8 +110,7 @@ class SongManager {
   }) async {
     // Tutulan koçları al → söz seçeneklerini etkiler
     final coaches = await (db.select(db.coaches)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.isHired.equals(true)))
+          ..where((t) => t.careerId.equals(careerId) & t.isHired.equals(true)))
         .get();
     final hasVocal = coaches.any((c) => c.discipline == 'vocal');
     final hasDance = coaches.any((c) => c.discipline == 'dance');
@@ -129,12 +131,38 @@ class SongManager {
   // ── Başlık üretimi ─────────────────────────────────────────────────────────
 
   static const _adj = [
-    'Neon', 'Kristal', 'Altın', 'Mor', 'Gümüş', 'Kırmızı', 'Mavi', 'Pembe',
-    'Sonsuz', 'Siyah', 'Beyaz', 'Işıltılı', 'Derin', 'Soluk', 'Parlak',
+    'Neon',
+    'Kristal',
+    'Altın',
+    'Mor',
+    'Gümüş',
+    'Kırmızı',
+    'Mavi',
+    'Pembe',
+    'Sonsuz',
+    'Siyah',
+    'Beyaz',
+    'Işıltılı',
+    'Derin',
+    'Soluk',
+    'Parlak',
   ];
   static const _noun = [
-    'Yıldız', 'Ay', 'Gece', 'Sabah', 'Rüya', 'Kalp', 'Şehir', 'Dalga',
-    'Ses', 'Işık', 'Anı', 'Yol', 'Kapı', 'Gökyüzü', 'Çiçek',
+    'Yıldız',
+    'Ay',
+    'Gece',
+    'Sabah',
+    'Rüya',
+    'Kalp',
+    'Şehir',
+    'Dalga',
+    'Ses',
+    'Işık',
+    'Anı',
+    'Yol',
+    'Kapı',
+    'Gökyüzü',
+    'Çiçek',
   ];
   static const _templates = [
     '[ADJ] [NOUN]',
@@ -208,7 +236,7 @@ class SongManager {
     const LyricOption(
       profile: 'Deneysel',
       description: 'Alışılmadık yapı: büyük başarı ya da fiyasko.',
-      qualityBonus: 16,  // rastgele −8..+16; UI bunu gösterir
+      qualityBonus: 16, // rastgele −8..+16; UI bunu gösterir
       driftPerMonth: 5,
       scandalChance: 0.25,
       isRisky: true,
@@ -322,14 +350,14 @@ class SongManager {
   /// Tür → disiplin ağırlıkları (v/d/r) + ruh hali (sezon eşleşmesi için).
   static const Map<String, ({double v, double d, double r, String mood})>
       genreInfo = {
-    'K-Pop':     (v: 1.0, d: 1.0, r: 1.0, mood: 'upbeat'),
-    'Pop':       (v: 1.4, d: 1.0, r: 0.5, mood: 'upbeat'),
-    'Ballad':    (v: 2.0, d: 0.3, r: 0.2, mood: 'slow'),
-    'R&B':       (v: 1.5, d: 0.7, r: 0.6, mood: 'slow'),
-    'Dance':     (v: 0.6, d: 2.0, r: 0.3, mood: 'upbeat'),
-    'Hip-Hop':   (v: 0.4, d: 0.6, r: 2.0, mood: 'neutral'),
+    'K-Pop': (v: 1.0, d: 1.0, r: 1.0, mood: 'upbeat'),
+    'Pop': (v: 1.4, d: 1.0, r: 0.5, mood: 'upbeat'),
+    'Ballad': (v: 2.0, d: 0.3, r: 0.2, mood: 'slow'),
+    'R&B': (v: 1.5, d: 0.7, r: 0.6, mood: 'slow'),
+    'Dance': (v: 0.6, d: 2.0, r: 0.3, mood: 'upbeat'),
+    'Hip-Hop': (v: 0.4, d: 0.6, r: 2.0, mood: 'neutral'),
     'Synth-Pop': (v: 0.9, d: 1.5, r: 0.4, mood: 'upbeat'),
-    'EDM':       (v: 0.3, d: 2.0, r: 0.4, mood: 'upbeat'),
+    'EDM': (v: 0.3, d: 2.0, r: 0.4, mood: 'upbeat'),
   };
 
   static const int baseReleaseCost = 1500;
@@ -346,7 +374,10 @@ class SongManager {
     final group = await _activeGroup(careerId);
     if (group == null) return (ok: false, reason: 'Önce grup kur.');
     if (group.lastReleaseMonth != null && absMonth <= group.lastReleaseMonth!) {
-      return (ok: false, reason: 'Bu ay zaten şarkı çıkardın. Gelecek ay tekrar.');
+      return (
+        ok: false,
+        reason: 'Bu ay zaten şarkı çıkardın. Gelecek ay tekrar.'
+      );
     }
     // Ekip çok yorgunsa şarkı çıkaramaz → mola/tatil ver ya da zaman geçir
     final avgFat = await _avgFatigue(group.id);
@@ -375,8 +406,8 @@ class SongManager {
               db.groupMembers.leaveMonth.isNull()))
         .get();
     if (rows.isEmpty) return 0;
-    final total = rows.fold<int>(
-        0, (s, r) => s + r.readTable(db.playerIdols).fatigue);
+    final total =
+        rows.fold<int>(0, (s, r) => s + r.readTable(db.playerIdols).fatigue);
     return total / rows.length;
   }
 
@@ -402,17 +433,20 @@ class SongManager {
       r += ch.rapSkill + idol.rapBonus;
     }
     final n = rows.length;
-    v /= n; d /= n; r /= n;
+    v /= n;
+    d /= n;
+    r /= n;
     return (v: v, d: d, r: r, overall: (v + d + r) / 3.0);
   }
 
   /// Tür yatkınlık etkisi (kaliteye eklenen ±): grubun güçlü olduğu disipline
   /// uyan tür artı, uymayan tür eksi verir.
-  double genreFit(({double v, double d, double r, double overall}) disc,
-      String genre) {
+  double genreFit(
+      ({double v, double d, double r, double overall}) disc, String genre) {
     final info = genreInfo[genre] ?? (v: 1.0, d: 1.0, r: 1.0, mood: 'neutral');
     final wsum = info.v + info.d + info.r;
-    final weighted = (disc.v * info.v + disc.d * info.d + disc.r * info.r) / wsum;
+    final weighted =
+        (disc.v * info.v + disc.d * info.d + disc.r * info.r) / wsum;
     return ((weighted - disc.overall) * 0.9).clamp(-22.0, 15.0);
   }
 
@@ -450,8 +484,8 @@ class SongManager {
     required int careerId,
     required String title,
     required String genre,
-    required int month,     // 1..12 (sezon)
-    required int absMonth,  // mutlak ay (saklama + cooldown)
+    required int month, // 1..12 (sezon)
+    required int absMonth, // mutlak ay (saklama + cooldown)
     required int groupPower,
     required int avgChemistry,
     required int titleQualityBonus,
@@ -485,7 +519,8 @@ class SongManager {
     int lyricQ = lyricOption.qualityBonus;
     if (lyricOption.profile == 'Deneysel') {
       final successChance = 0.35 + big5.openness / 200.0;
-      lyricQ = _rng.nextDouble() < successChance ? lyricOption.qualityBonus : -10;
+      lyricQ =
+          _rng.nextDouble() < successChance ? lyricOption.qualityBonus : -10;
     }
 
     // Tür + sezon yatkınlığı, klip bonusu, gizli varyans
@@ -494,6 +529,13 @@ class SongManager {
     final mvBonus = hasMusicVideo ? 7 : 0;
     final variance = _rng.nextInt(13) - 6; // ±6 gizli belirsizlik
 
+    // Haftalık programdan gelen stüdyo emeği + üyelerin kalıcı özellikleri
+    final studioQ = await ProgramManager(db).takeStudioPoints(careerId);
+    final memberRows = await (db.select(db.groupMembers)
+          ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
+        .get();
+    final perkQ = await PerkBook(db).songBonus(memberRows.map((m) => m.idolId));
+
     final rawQ = (groupPower * 0.6 +
             avgChemistry * 0.4 +
             titleQualityBonus +
@@ -501,6 +543,8 @@ class SongManager {
             gFit +
             sFit +
             mvBonus +
+            studioQ +
+            perkQ +
             conceptQBonus + // comeback konsept kalite katkısı
             variance)
         .round()
@@ -529,7 +573,10 @@ class SongManager {
         flops ? 0 : (rawQ * 500 * mvMult * factor * conceptPopMult).round();
     final followerGain = flops
         ? 0
-        : (rawQ * 180 * (0.7 + big5.extraversion / 150.0) * mvMult *
+        : (rawQ *
+                180 *
+                (0.7 + big5.extraversion / 150.0) *
+                mvMult *
                 conceptFollMult)
             .round();
     final g = await (db.select(db.groups)..where((t) => t.id.equals(groupId)))
@@ -540,10 +587,10 @@ class SongManager {
           totalPopularity: Value(g.totalPopularity + popBoost),
           socialFollowers: Value(g.socialFollowers + followerGain),
           // Konsept itibar/skandal etkisi
-          reputation: Value((g.reputation + (flops ? 0 : conceptRep))
-              .clamp(0, 100)),
-          scandalHeat: Value((g.scandalHeat + (flops ? 0 : conceptScandal))
-              .clamp(0, 100)),
+          reputation:
+              Value((g.reputation + (flops ? 0 : conceptRep)).clamp(0, 100)),
+          scandalHeat: Value(
+              (g.scandalHeat + (flops ? 0 : conceptScandal)).clamp(0, 100)),
           lastReleaseMonth: Value(absMonth),
         ),
       );
@@ -574,28 +621,33 @@ class SongManager {
     // Skandal kontrolü — NEVROTIKLIK riski artırır, ÖZDISIPLIN azaltır
     final scandalMult = (1 + (big5.neuroticism - 50) / 100.0) *
         (1 - (big5.conscientiousness - 50) / 200.0);
-    final effChance = (lyricOption.scandalChance * scandalMult).clamp(0.0, 0.95);
+    final effChance =
+        (lyricOption.scandalChance * scandalMult).clamp(0.0, 0.95);
     bool scandal = false;
     String? scandalDesc;
     if (_rng.nextDouble() < effChance) {
       scandal = true;
       scandalDesc = _scandalDesc(lyricOption.profile);
       await db.into(db.events).insert(EventsCompanion.insert(
-        careerId: careerId,
-        groupId: Value(groupId),
-        eventType: 'song_scandal',
-        category: const Value('social'),
-        title: 'Şarkı Sözleri Tartışma Yarattı',
-        description: Value(scandalDesc),
-        monthOccurred: month,
-        impactValue: const Value(-15),
-        resolved: const Value(true),
-      ));
-      if (g != null) {
+            careerId: careerId,
+            groupId: Value(groupId),
+            eventType: 'song_scandal',
+            category: const Value('social'),
+            title: 'Şarkı Sözleri Tartışma Yarattı',
+            description: Value(scandalDesc),
+            monthOccurred: absMonth,
+            impactValue: const Value(-15),
+            resolved: const Value(true),
+          ));
+      // Taze oku: konsept etkisi yukarıda yazıldı, eski kopya onu ezerdi.
+      final fresh = await (db.select(db.groups)
+            ..where((t) => t.id.equals(groupId)))
+          .getSingleOrNull();
+      if (fresh != null) {
         await (db.update(db.groups)..where((t) => t.id.equals(groupId))).write(
           GroupsCompanion(
-            scandalHeat: Value((g.scandalHeat + 30).clamp(0, 100)),
-            reputation: Value((g.reputation - 10).clamp(0, 100)),
+            scandalHeat: Value((fresh.scandalHeat + 30).clamp(0, 100)),
+            reputation: Value((fresh.reputation - 10).clamp(0, 100)),
           ),
         );
       }
@@ -681,8 +733,12 @@ class SongManager {
       base += (101 - pos) * 35; // YÜKSELTİLDİ (#1 ≈ 3500/ay)
       // Stream sayacını biriktir (1M stream başarımı için; #1 ≈ 200K/ay)
       final monthlyStreams = (101 - pos) * 2000;
-      await (db.update(db.songs)..where((t) => t.id.equals(s.id))).write(
-          SongsCompanion(totalStreams: Value(s.totalStreams + monthlyStreams)));
+      await (db.update(db.songs)..where((t) => t.id.equals(s.id)))
+          .write(SongsCompanion(
+        totalStreams: Value(s.totalStreams + monthlyStreams),
+        // Listede geçirilen ayı say ("3 ay listede kal" başarımı için)
+        monthsOnChart: Value(s.monthsOnChart + 1),
+      ));
     }
     // İtibar çarpanı (0.6..1.6) ve skandal cezası
     final repMult = 0.6 + group.reputation / 100.0;
@@ -721,11 +777,32 @@ class SongManager {
   }
 
   /// Maaş dökümü (grup sekmesinde "kime ne kadar, neden" gösterimi).
-  Future<({List<({String name, String rarity, int base, int bonus, int total})> rows, double growthMult, int total})>
-      idolSalaryBreakdown(int careerId) async {
+  Future<
+      ({
+        List<
+            ({
+              String name,
+              String rarity,
+              int base,
+              int bonus,
+              int total
+            })> rows,
+        double growthMult,
+        int total
+      })> idolSalaryBreakdown(int careerId) async {
     final group = await _activeGroup(careerId);
     if (group == null) {
-      return (rows: <({String name, String rarity, int base, int bonus, int total})>[], growthMult: 1.0, total: 0);
+      return (
+        rows: <({
+          String name,
+          String rarity,
+          int base,
+          int bonus,
+          int total
+        })>[],
+        growthMult: 1.0,
+        total: 0
+      );
     }
     final rows = await (db.select(db.groupMembers).join([
       innerJoin(
@@ -740,7 +817,8 @@ class SongManager {
             (group.socialFollowers / 400000.0) +
             (group.totalPopularity / 1500000.0))
         .clamp(1.0, 4.0);
-    final out = <({String name, String rarity, int base, int bonus, int total})>[];
+    final out =
+        <({String name, String rarity, int base, int bonus, int total})>[];
     int total = 0;
     for (final row in rows) {
       final char = row.readTable(db.generatedCharacters);
@@ -768,41 +846,71 @@ class SongManager {
 
   // ── Grafik üretimi ─────────────────────────────────────────────────────────
 
-  // Rakip (Manifesto) şarkı havuzu — zamanla yeni şarkılar çıkarsın diye rotasyon
-  static const List<String> _rivalSongPool = [
-    'Eclipse', 'Rising Star', 'Phantom Beat', 'Supernova', 'Crown',
-    'Wildfire', 'Diamond Hour', 'Echo Chamber', 'Last Dance', 'Vertigo',
-    'Adrenaline', 'Mirror', 'Gravity', 'Obsidian', 'Skyfall',
-  ];
   static const List<String> _fakeGroups = [
-    'AURORA', 'STELLA5', 'CHERRY WAVE', 'MIRAE', 'BLOOM',
-    'NOVA', 'IRIS', 'PEARL', 'HAZE', 'VELVET',
-    'LUNA TIDE', 'KISS6', 'ECHO', 'PRISM', 'SAPPHIRE',
-    'NEON KISS', 'GALAXY GIRLS', 'RUByROSE', 'MOONCHILD', 'FEVER',
+    'AURORA',
+    'STELLA5',
+    'CHERRY WAVE',
+    'MIRAE',
+    'BLOOM',
+    'NOVA',
+    'IRIS',
+    'PEARL',
+    'HAZE',
+    'VELVET',
+    'LUNA TIDE',
+    'KISS6',
+    'ECHO',
+    'PRISM',
+    'SAPPHIRE',
+    'NEON KISS',
+    'GALAXY GIRLS',
+    'RUByROSE',
+    'MOONCHILD',
+    'FEVER',
   ];
   static const List<String> _fakeTitles = [
-    'Moonrise', 'Neon Lights', 'Free Bird', 'Galaxy', 'Shimmer',
-    'Midnight Run', 'Candy', 'Heartwave', 'Daydream', 'Starfall',
-    'Ice Queen', 'Golden Hour', 'Rush', 'Afterglow', 'Signal',
-    'Spark', 'Wonder', 'Fever', 'Replay', 'Flutter',
-    'Butterfly', 'Cosmic', 'Honey', 'Mirage', 'Tempo',
-    'Sugar Rush', 'Eternal', 'Limelight', 'Velvet Sky', 'Pulse',
+    'Moonrise',
+    'Neon Lights',
+    'Free Bird',
+    'Galaxy',
+    'Shimmer',
+    'Midnight Run',
+    'Candy',
+    'Heartwave',
+    'Daydream',
+    'Starfall',
+    'Ice Queen',
+    'Golden Hour',
+    'Rush',
+    'Afterglow',
+    'Signal',
+    'Spark',
+    'Wonder',
+    'Fever',
+    'Replay',
+    'Flutter',
+    'Butterfly',
+    'Cosmic',
+    'Honey',
+    'Mirage',
+    'Tempo',
+    'Sugar Rush',
+    'Eternal',
+    'Limelight',
+    'Velvet Sky',
+    'Pulse',
   ];
 
   /// [seedKey] mutlak hafta → grafik her hafta yenilenir (rotasyon).
   /// [absMonth] mutlak ay → rakip popülaritesi (büyüyen hedef).
   Future<List<ChartEntry>> generateChartEntries(
       int careerId, int absMonth, int seedKey) async {
-    final rivalStatus = await GroupManager(db).rivalStatusAt(absMonth);
-    final rivalName = rivalStatus.name;
-    final rivalPop = rivalStatus.popularity;
-
     final group = await _activeGroup(careerId);
     final String ourGroupName = group != null
-        ? (await (db.select(db.groups)
-                  ..where((t) => t.id.equals(group.id)))
-                .getSingleOrNull())
-            ?.groupName ?? 'Grubun'
+        ? (await (db.select(db.groups)..where((t) => t.id.equals(group.id)))
+                    .getSingleOrNull())
+                ?.groupName ??
+            'Grubun'
         : '';
 
     // Slot tabanlı yerleştirme: ÖNCE bizim şarkılarımız (gerçek sırada),
@@ -824,31 +932,36 @@ class SongManager {
             ..where((t) =>
                 t.groupId.equals(group.id) &
                 t.currentChartPosition.isSmallerOrEqualValue(20))
-            ..orderBy([(t) => OrderingTerm(expression: t.currentChartPosition)]))
+            ..orderBy(
+                [(t) => OrderingTerm(expression: t.currentChartPosition)]))
           .get();
       for (final s in songs) {
         final desired = s.currentChartPosition!;
         final p = slots.containsKey(desired) ? freeFrom(desired) : desired;
         if (p < 1) continue;
         slots[p] = ChartEntry(
-          rank: p, title: s.title, groupName: ourGroupName,
-          isOurs: true, isRival: false,
+          rank: p,
+          title: s.title,
+          groupName: ourGroupName,
+          isOurs: true,
+          isRival: false,
           approxStreams: (101 - p) * 800,
         );
       }
     }
 
-    // 2) Rakip şarkılar — haftaya göre rotasyonlu 3 başlık, boş üst slotlara
-    final rRng = Random(seedKey * 7 + 3);
-    final rivalTitles = [..._rivalSongPool]..shuffle(rRng);
-    final rBase = (rivalPop > 2200000) ? 1 : (rivalPop > 2000000) ? 2 : 3;
-    final rivalTargets = [rBase, rBase + 3, rBase + 8];
-    for (int i = 0; i < 3; i++) {
-      final p = freeFrom(rivalTargets[i].clamp(1, 20));
+    // 2) Rakiplerin gerçek şarkıları (bizim şarkımızın yerini almaz)
+    final rivals = RivalManager(db);
+    await rivals.ensure(careerId, seedKey);
+    for (final r in await rivals.chart(careerId)) {
+      final p = freeFrom(r.position!);
       if (p < 1) continue;
       slots[p] = ChartEntry(
-        rank: p, title: rivalTitles[i % rivalTitles.length],
-        groupName: rivalName, isOurs: false, isRival: true,
+        rank: p,
+        title: r.title,
+        groupName: RivalManager.defOf(r.rivalKey).name,
+        isOurs: false,
+        isRival: true,
         approxStreams: (101 - p) * 800 * 3,
       );
     }
@@ -859,8 +972,9 @@ class SongManager {
     final usedTitles = <int>{};
     int nextIdx(List list, Set<int> used) {
       int i;
-      do { i = rng.nextInt(list.length); }
-      while (used.contains(i) && used.length < list.length);
+      do {
+        i = rng.nextInt(list.length);
+      } while (used.contains(i) && used.length < list.length);
       used.add(i);
       return i;
     }
@@ -874,7 +988,8 @@ class SongManager {
           rank: pos,
           title: _fakeTitles[nextIdx(_fakeTitles, usedTitles)],
           groupName: _fakeGroups[nextIdx(_fakeGroups, usedGroups)],
-          isOurs: false, isRival: false,
+          isOurs: false,
+          isRival: false,
           approxStreams: (101 - pos) * 800 * (rng.nextInt(4) + 1),
         ));
       }
@@ -886,15 +1001,21 @@ class SongManager {
 
   Future<Group?> _activeGroup(int careerId) {
     return (db.select(db.groups)
-          ..where((t) =>
-              t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
   }
 
   /// Gruptaki aktif üyelerin ortalama Big5 değerleri.
-  Future<({double openness, double conscientiousness, double extraversion, double agreeableness, double neuroticism})>
-      _groupAvgBig5(int groupId) async {
+  Future<
+      ({
+        double openness,
+        double conscientiousness,
+        double extraversion,
+        double agreeableness,
+        double neuroticism
+      })> _groupAvgBig5(int groupId) async {
     final rows = await (db.select(db.groupMembers).join([
       innerJoin(
           db.playerIdols, db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
@@ -906,7 +1027,13 @@ class SongManager {
         .get();
 
     if (rows.isEmpty) {
-      return (openness: 50.0, conscientiousness: 50.0, extraversion: 50.0, agreeableness: 50.0, neuroticism: 50.0);
+      return (
+        openness: 50.0,
+        conscientiousness: 50.0,
+        extraversion: 50.0,
+        agreeableness: 50.0,
+        neuroticism: 50.0
+      );
     }
     double o = 0, c = 0, e = 0, a = 0, n = 0;
     for (final row in rows) {
@@ -936,15 +1063,24 @@ class SongManager {
   // Haftalık chart düşüş hızı (profil bazlı, aylıktan daha yumuşak).
   int _weeklyDrift(String? profile) {
     switch (profile) {
-      case 'Nostaljik': return 1;
-      case 'Güvenli':   return 2;
-      case 'Duygusal':  return 2;
-      case 'Cesur':     return 2;
-      case 'Deneysel':  return 3;
-      case 'Komik & Viral': return 4;
-      case 'Agresif':   return 3;
-      case 'Politik':   return 2;
-      default:          return 2;
+      case 'Nostaljik':
+        return 1;
+      case 'Güvenli':
+        return 2;
+      case 'Duygusal':
+        return 2;
+      case 'Cesur':
+        return 2;
+      case 'Deneysel':
+        return 3;
+      case 'Komik & Viral':
+        return 4;
+      case 'Agresif':
+        return 3;
+      case 'Politik':
+        return 2;
+      default:
+        return 2;
     }
   }
 
@@ -952,10 +1088,14 @@ class SongManager {
     // Başlangıç dengesi: debüt sonrası ilk aylarda gelir düşük olduğundan
     // taban maaşlar düşük tutuldu; growthMult ile büyüdükçe artar.
     switch (rarity) {
-      case 'legendary': return 1100;
-      case 'epic':      return 650;
-      case 'rare':      return 400;
-      default:          return 240; // common
+      case 'legendary':
+        return 1100;
+      case 'epic':
+        return 650;
+      case 'rare':
+        return 400;
+      default:
+        return 240; // common
     }
   }
 }

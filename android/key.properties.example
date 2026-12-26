@@ -1,0 +1,9 @@
+# Bu dosyayı "key.properties" adıyla KOPYALA ve kendi değerlerinle doldur.
+# key.properties'i KİMSEYLE PAYLAŞMA, git'e EKLEME. (Şifreler burada.)
+#
+# storeFile: keystore (.jks) dosyasının TAM yolu. Windows'ta / (düz eğik çizgi) kullan.
+
+storePassword=BURAYA_KEYSTORE_SIFRESI
+keyPassword=BURAYA_KEY_SIFRESI
+keyAlias=upload
+storeFile=C:/Users/kaane/keys/upload-keystore.jks

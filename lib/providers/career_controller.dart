@@ -15,24 +15,24 @@ class CareerController extends AsyncNotifier<PlayerCareer?> {
     return await ref.read(gameClockProvider).getActiveCareer();
   }
 
-  Future<void> startNewGame(
-      {String agencyName = 'Yıldız Ajans',
-      int budget = 6000,
-      String difficulty = 'medium'}) async {
-    state = const AsyncValue.loading();
-    final gameClock = ref.read(gameClockProvider);
-    await gameClock.startNewCareer(
-        agencyName: agencyName, budget: budget, difficulty: difficulty);
-    state = AsyncValue.data(await gameClock.getActiveCareer());
-  }
+  bool _advancing = false;
+
+  /// Hafta şu an işleniyor mu? (çift dokunma koruması)
+  bool get isAdvancing => _advancing;
 
   /// Bir hafta ilerletir ve raporu döndürür (UI bildirimi için).
+  /// Zaten ilerliyorsa null döner; aynı hafta iki kez işlenmez.
   Future<TrainingReport?> nextWeek() async {
     final currentCareer = state.value;
-    if (currentCareer == null) return null;
-    final gameClock = ref.read(gameClockProvider);
-    final report = await gameClock.advanceWeek(currentCareer);
-    state = AsyncValue.data(await gameClock.getActiveCareer());
-    return report;
+    if (currentCareer == null || _advancing) return null;
+    _advancing = true;
+    try {
+      final gameClock = ref.read(gameClockProvider);
+      final report = await gameClock.advanceWeek(currentCareer);
+      state = AsyncValue.data(await gameClock.getActiveCareer());
+      return report;
+    } finally {
+      _advancing = false;
+    }
   }
 }

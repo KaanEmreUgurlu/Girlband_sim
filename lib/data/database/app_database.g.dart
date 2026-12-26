@@ -6588,6 +6588,14 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
       type: DriftSqlType.int,
       requiredDuringInsert: false,
       defaultValue: const Constant(0));
+  static const VerificationMeta _monthsOnChartMeta =
+      const VerificationMeta('monthsOnChart');
+  @override
+  late final GeneratedColumn<int> monthsOnChart = GeneratedColumn<int>(
+      'months_on_chart', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
   static const VerificationMeta _lyricProfileMeta =
       const VerificationMeta('lyricProfile');
   @override
@@ -6611,6 +6619,7 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
         peakChartPosition,
         currentChartPosition,
         totalStreams,
+        monthsOnChart,
         lyricProfile,
         albumId
       ];
@@ -6675,6 +6684,12 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
           totalStreams.isAcceptableOrUnknown(
               data['total_streams']!, _totalStreamsMeta));
     }
+    if (data.containsKey('months_on_chart')) {
+      context.handle(
+          _monthsOnChartMeta,
+          monthsOnChart.isAcceptableOrUnknown(
+              data['months_on_chart']!, _monthsOnChartMeta));
+    }
     if (data.containsKey('lyric_profile')) {
       context.handle(
           _lyricProfileMeta,
@@ -6712,6 +6727,8 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
           DriftSqlType.int, data['${effectivePrefix}current_chart_position']),
       totalStreams: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}total_streams'])!,
+      monthsOnChart: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}months_on_chart'])!,
       lyricProfile: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}lyric_profile']),
       albumId: attachedDatabase.typeMapping
@@ -6735,6 +6752,7 @@ class Song extends DataClass implements Insertable<Song> {
   final int? peakChartPosition;
   final int? currentChartPosition;
   final int totalStreams;
+  final int monthsOnChart;
   final String? lyricProfile;
   final int? albumId;
   const Song(
@@ -6747,6 +6765,7 @@ class Song extends DataClass implements Insertable<Song> {
       this.peakChartPosition,
       this.currentChartPosition,
       required this.totalStreams,
+      required this.monthsOnChart,
       this.lyricProfile,
       this.albumId});
   @override
@@ -6769,6 +6788,7 @@ class Song extends DataClass implements Insertable<Song> {
       map['current_chart_position'] = Variable<int>(currentChartPosition);
     }
     map['total_streams'] = Variable<int>(totalStreams);
+    map['months_on_chart'] = Variable<int>(monthsOnChart);
     if (!nullToAbsent || lyricProfile != null) {
       map['lyric_profile'] = Variable<String>(lyricProfile);
     }
@@ -6796,6 +6816,7 @@ class Song extends DataClass implements Insertable<Song> {
           ? const Value.absent()
           : Value(currentChartPosition),
       totalStreams: Value(totalStreams),
+      monthsOnChart: Value(monthsOnChart),
       lyricProfile: lyricProfile == null && nullToAbsent
           ? const Value.absent()
           : Value(lyricProfile),
@@ -6819,6 +6840,7 @@ class Song extends DataClass implements Insertable<Song> {
       currentChartPosition:
           serializer.fromJson<int?>(json['currentChartPosition']),
       totalStreams: serializer.fromJson<int>(json['totalStreams']),
+      monthsOnChart: serializer.fromJson<int>(json['monthsOnChart']),
       lyricProfile: serializer.fromJson<String?>(json['lyricProfile']),
       albumId: serializer.fromJson<int?>(json['albumId']),
     );
@@ -6836,6 +6858,7 @@ class Song extends DataClass implements Insertable<Song> {
       'peakChartPosition': serializer.toJson<int?>(peakChartPosition),
       'currentChartPosition': serializer.toJson<int?>(currentChartPosition),
       'totalStreams': serializer.toJson<int>(totalStreams),
+      'monthsOnChart': serializer.toJson<int>(monthsOnChart),
       'lyricProfile': serializer.toJson<String?>(lyricProfile),
       'albumId': serializer.toJson<int?>(albumId),
     };
@@ -6851,6 +6874,7 @@ class Song extends DataClass implements Insertable<Song> {
           Value<int?> peakChartPosition = const Value.absent(),
           Value<int?> currentChartPosition = const Value.absent(),
           int? totalStreams,
+          int? monthsOnChart,
           Value<String?> lyricProfile = const Value.absent(),
           Value<int?> albumId = const Value.absent()}) =>
       Song(
@@ -6868,6 +6892,7 @@ class Song extends DataClass implements Insertable<Song> {
             ? currentChartPosition.value
             : this.currentChartPosition,
         totalStreams: totalStreams ?? this.totalStreams,
+        monthsOnChart: monthsOnChart ?? this.monthsOnChart,
         lyricProfile:
             lyricProfile.present ? lyricProfile.value : this.lyricProfile,
         albumId: albumId.present ? albumId.value : this.albumId,
@@ -6893,6 +6918,9 @@ class Song extends DataClass implements Insertable<Song> {
       totalStreams: data.totalStreams.present
           ? data.totalStreams.value
           : this.totalStreams,
+      monthsOnChart: data.monthsOnChart.present
+          ? data.monthsOnChart.value
+          : this.monthsOnChart,
       lyricProfile: data.lyricProfile.present
           ? data.lyricProfile.value
           : this.lyricProfile,
@@ -6912,6 +6940,7 @@ class Song extends DataClass implements Insertable<Song> {
           ..write('peakChartPosition: $peakChartPosition, ')
           ..write('currentChartPosition: $currentChartPosition, ')
           ..write('totalStreams: $totalStreams, ')
+          ..write('monthsOnChart: $monthsOnChart, ')
           ..write('lyricProfile: $lyricProfile, ')
           ..write('albumId: $albumId')
           ..write(')'))
@@ -6929,6 +6958,7 @@ class Song extends DataClass implements Insertable<Song> {
       peakChartPosition,
       currentChartPosition,
       totalStreams,
+      monthsOnChart,
       lyricProfile,
       albumId);
   @override
@@ -6944,6 +6974,7 @@ class Song extends DataClass implements Insertable<Song> {
           other.peakChartPosition == this.peakChartPosition &&
           other.currentChartPosition == this.currentChartPosition &&
           other.totalStreams == this.totalStreams &&
+          other.monthsOnChart == this.monthsOnChart &&
           other.lyricProfile == this.lyricProfile &&
           other.albumId == this.albumId);
 }
@@ -6958,6 +6989,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
   final Value<int?> peakChartPosition;
   final Value<int?> currentChartPosition;
   final Value<int> totalStreams;
+  final Value<int> monthsOnChart;
   final Value<String?> lyricProfile;
   final Value<int?> albumId;
   const SongsCompanion({
@@ -6970,6 +7002,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
     this.peakChartPosition = const Value.absent(),
     this.currentChartPosition = const Value.absent(),
     this.totalStreams = const Value.absent(),
+    this.monthsOnChart = const Value.absent(),
     this.lyricProfile = const Value.absent(),
     this.albumId = const Value.absent(),
   });
@@ -6983,6 +7016,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
     this.peakChartPosition = const Value.absent(),
     this.currentChartPosition = const Value.absent(),
     this.totalStreams = const Value.absent(),
+    this.monthsOnChart = const Value.absent(),
     this.lyricProfile = const Value.absent(),
     this.albumId = const Value.absent(),
   })  : groupId = Value(groupId),
@@ -6998,6 +7032,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
     Expression<int>? peakChartPosition,
     Expression<int>? currentChartPosition,
     Expression<int>? totalStreams,
+    Expression<int>? monthsOnChart,
     Expression<String>? lyricProfile,
     Expression<int>? albumId,
   }) {
@@ -7012,6 +7047,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
       if (currentChartPosition != null)
         'current_chart_position': currentChartPosition,
       if (totalStreams != null) 'total_streams': totalStreams,
+      if (monthsOnChart != null) 'months_on_chart': monthsOnChart,
       if (lyricProfile != null) 'lyric_profile': lyricProfile,
       if (albumId != null) 'album_id': albumId,
     });
@@ -7027,6 +7063,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
       Value<int?>? peakChartPosition,
       Value<int?>? currentChartPosition,
       Value<int>? totalStreams,
+      Value<int>? monthsOnChart,
       Value<String?>? lyricProfile,
       Value<int?>? albumId}) {
     return SongsCompanion(
@@ -7039,6 +7076,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
       peakChartPosition: peakChartPosition ?? this.peakChartPosition,
       currentChartPosition: currentChartPosition ?? this.currentChartPosition,
       totalStreams: totalStreams ?? this.totalStreams,
+      monthsOnChart: monthsOnChart ?? this.monthsOnChart,
       lyricProfile: lyricProfile ?? this.lyricProfile,
       albumId: albumId ?? this.albumId,
     );
@@ -7074,6 +7112,9 @@ class SongsCompanion extends UpdateCompanion<Song> {
     if (totalStreams.present) {
       map['total_streams'] = Variable<int>(totalStreams.value);
     }
+    if (monthsOnChart.present) {
+      map['months_on_chart'] = Variable<int>(monthsOnChart.value);
+    }
     if (lyricProfile.present) {
       map['lyric_profile'] = Variable<String>(lyricProfile.value);
     }
@@ -7095,6 +7136,7 @@ class SongsCompanion extends UpdateCompanion<Song> {
           ..write('peakChartPosition: $peakChartPosition, ')
           ..write('currentChartPosition: $currentChartPosition, ')
           ..write('totalStreams: $totalStreams, ')
+          ..write('monthsOnChart: $monthsOnChart, ')
           ..write('lyricProfile: $lyricProfile, ')
           ..write('albumId: $albumId')
           ..write(')'))
@@ -11934,6 +11976,1711 @@ class MonthlyStatsCompanion extends UpdateCompanion<MonthlyStat> {
   }
 }
 
+class $WeeklyPlansTable extends WeeklyPlans
+    with TableInfo<$WeeklyPlansTable, WeeklyPlan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $WeeklyPlansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idolIdMeta = const VerificationMeta('idolId');
+  @override
+  late final GeneratedColumn<int> idolId = GeneratedColumn<int>(
+      'idol_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_idols (id)'));
+  static const VerificationMeta _careerIdMeta =
+      const VerificationMeta('careerId');
+  @override
+  late final GeneratedColumn<int> careerId = GeneratedColumn<int>(
+      'career_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_careers (id)'));
+  static const VerificationMeta _activityMeta =
+      const VerificationMeta('activity');
+  @override
+  late final GeneratedColumn<String> activity = GeneratedColumn<String>(
+      'activity', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [idolId, careerId, activity];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'weekly_plans';
+  @override
+  VerificationContext validateIntegrity(Insertable<WeeklyPlan> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('idol_id')) {
+      context.handle(_idolIdMeta,
+          idolId.isAcceptableOrUnknown(data['idol_id']!, _idolIdMeta));
+    }
+    if (data.containsKey('career_id')) {
+      context.handle(_careerIdMeta,
+          careerId.isAcceptableOrUnknown(data['career_id']!, _careerIdMeta));
+    } else if (isInserting) {
+      context.missing(_careerIdMeta);
+    }
+    if (data.containsKey('activity')) {
+      context.handle(_activityMeta,
+          activity.isAcceptableOrUnknown(data['activity']!, _activityMeta));
+    } else if (isInserting) {
+      context.missing(_activityMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {idolId};
+  @override
+  WeeklyPlan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return WeeklyPlan(
+      idolId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}idol_id'])!,
+      careerId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}career_id'])!,
+      activity: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}activity'])!,
+    );
+  }
+
+  @override
+  $WeeklyPlansTable createAlias(String alias) {
+    return $WeeklyPlansTable(attachedDatabase, alias);
+  }
+}
+
+class WeeklyPlan extends DataClass implements Insertable<WeeklyPlan> {
+  final int idolId;
+  final int careerId;
+  final String activity;
+  const WeeklyPlan(
+      {required this.idolId, required this.careerId, required this.activity});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['idol_id'] = Variable<int>(idolId);
+    map['career_id'] = Variable<int>(careerId);
+    map['activity'] = Variable<String>(activity);
+    return map;
+  }
+
+  WeeklyPlansCompanion toCompanion(bool nullToAbsent) {
+    return WeeklyPlansCompanion(
+      idolId: Value(idolId),
+      careerId: Value(careerId),
+      activity: Value(activity),
+    );
+  }
+
+  factory WeeklyPlan.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return WeeklyPlan(
+      idolId: serializer.fromJson<int>(json['idolId']),
+      careerId: serializer.fromJson<int>(json['careerId']),
+      activity: serializer.fromJson<String>(json['activity']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'idolId': serializer.toJson<int>(idolId),
+      'careerId': serializer.toJson<int>(careerId),
+      'activity': serializer.toJson<String>(activity),
+    };
+  }
+
+  WeeklyPlan copyWith({int? idolId, int? careerId, String? activity}) =>
+      WeeklyPlan(
+        idolId: idolId ?? this.idolId,
+        careerId: careerId ?? this.careerId,
+        activity: activity ?? this.activity,
+      );
+  WeeklyPlan copyWithCompanion(WeeklyPlansCompanion data) {
+    return WeeklyPlan(
+      idolId: data.idolId.present ? data.idolId.value : this.idolId,
+      careerId: data.careerId.present ? data.careerId.value : this.careerId,
+      activity: data.activity.present ? data.activity.value : this.activity,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WeeklyPlan(')
+          ..write('idolId: $idolId, ')
+          ..write('careerId: $careerId, ')
+          ..write('activity: $activity')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(idolId, careerId, activity);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WeeklyPlan &&
+          other.idolId == this.idolId &&
+          other.careerId == this.careerId &&
+          other.activity == this.activity);
+}
+
+class WeeklyPlansCompanion extends UpdateCompanion<WeeklyPlan> {
+  final Value<int> idolId;
+  final Value<int> careerId;
+  final Value<String> activity;
+  const WeeklyPlansCompanion({
+    this.idolId = const Value.absent(),
+    this.careerId = const Value.absent(),
+    this.activity = const Value.absent(),
+  });
+  WeeklyPlansCompanion.insert({
+    this.idolId = const Value.absent(),
+    required int careerId,
+    required String activity,
+  })  : careerId = Value(careerId),
+        activity = Value(activity);
+  static Insertable<WeeklyPlan> custom({
+    Expression<int>? idolId,
+    Expression<int>? careerId,
+    Expression<String>? activity,
+  }) {
+    return RawValuesInsertable({
+      if (idolId != null) 'idol_id': idolId,
+      if (careerId != null) 'career_id': careerId,
+      if (activity != null) 'activity': activity,
+    });
+  }
+
+  WeeklyPlansCompanion copyWith(
+      {Value<int>? idolId, Value<int>? careerId, Value<String>? activity}) {
+    return WeeklyPlansCompanion(
+      idolId: idolId ?? this.idolId,
+      careerId: careerId ?? this.careerId,
+      activity: activity ?? this.activity,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (idolId.present) {
+      map['idol_id'] = Variable<int>(idolId.value);
+    }
+    if (careerId.present) {
+      map['career_id'] = Variable<int>(careerId.value);
+    }
+    if (activity.present) {
+      map['activity'] = Variable<String>(activity.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WeeklyPlansCompanion(')
+          ..write('idolId: $idolId, ')
+          ..write('careerId: $careerId, ')
+          ..write('activity: $activity')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AgencyStatesTable extends AgencyStates
+    with TableInfo<$AgencyStatesTable, AgencyState> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgencyStatesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _careerIdMeta =
+      const VerificationMeta('careerId');
+  @override
+  late final GeneratedColumn<int> careerId = GeneratedColumn<int>(
+      'career_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_careers (id)'));
+  static const VerificationMeta _studioPointsMeta =
+      const VerificationMeta('studioPoints');
+  @override
+  late final GeneratedColumn<int> studioPoints = GeneratedColumn<int>(
+      'studio_points', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  @override
+  List<GeneratedColumn> get $columns => [careerId, studioPoints];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agency_states';
+  @override
+  VerificationContext validateIntegrity(Insertable<AgencyState> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('career_id')) {
+      context.handle(_careerIdMeta,
+          careerId.isAcceptableOrUnknown(data['career_id']!, _careerIdMeta));
+    }
+    if (data.containsKey('studio_points')) {
+      context.handle(
+          _studioPointsMeta,
+          studioPoints.isAcceptableOrUnknown(
+              data['studio_points']!, _studioPointsMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {careerId};
+  @override
+  AgencyState map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgencyState(
+      careerId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}career_id'])!,
+      studioPoints: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}studio_points'])!,
+    );
+  }
+
+  @override
+  $AgencyStatesTable createAlias(String alias) {
+    return $AgencyStatesTable(attachedDatabase, alias);
+  }
+}
+
+class AgencyState extends DataClass implements Insertable<AgencyState> {
+  final int careerId;
+  final int studioPoints;
+  const AgencyState({required this.careerId, required this.studioPoints});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['career_id'] = Variable<int>(careerId);
+    map['studio_points'] = Variable<int>(studioPoints);
+    return map;
+  }
+
+  AgencyStatesCompanion toCompanion(bool nullToAbsent) {
+    return AgencyStatesCompanion(
+      careerId: Value(careerId),
+      studioPoints: Value(studioPoints),
+    );
+  }
+
+  factory AgencyState.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgencyState(
+      careerId: serializer.fromJson<int>(json['careerId']),
+      studioPoints: serializer.fromJson<int>(json['studioPoints']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'careerId': serializer.toJson<int>(careerId),
+      'studioPoints': serializer.toJson<int>(studioPoints),
+    };
+  }
+
+  AgencyState copyWith({int? careerId, int? studioPoints}) => AgencyState(
+        careerId: careerId ?? this.careerId,
+        studioPoints: studioPoints ?? this.studioPoints,
+      );
+  AgencyState copyWithCompanion(AgencyStatesCompanion data) {
+    return AgencyState(
+      careerId: data.careerId.present ? data.careerId.value : this.careerId,
+      studioPoints: data.studioPoints.present
+          ? data.studioPoints.value
+          : this.studioPoints,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgencyState(')
+          ..write('careerId: $careerId, ')
+          ..write('studioPoints: $studioPoints')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(careerId, studioPoints);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgencyState &&
+          other.careerId == this.careerId &&
+          other.studioPoints == this.studioPoints);
+}
+
+class AgencyStatesCompanion extends UpdateCompanion<AgencyState> {
+  final Value<int> careerId;
+  final Value<int> studioPoints;
+  const AgencyStatesCompanion({
+    this.careerId = const Value.absent(),
+    this.studioPoints = const Value.absent(),
+  });
+  AgencyStatesCompanion.insert({
+    this.careerId = const Value.absent(),
+    this.studioPoints = const Value.absent(),
+  });
+  static Insertable<AgencyState> custom({
+    Expression<int>? careerId,
+    Expression<int>? studioPoints,
+  }) {
+    return RawValuesInsertable({
+      if (careerId != null) 'career_id': careerId,
+      if (studioPoints != null) 'studio_points': studioPoints,
+    });
+  }
+
+  AgencyStatesCompanion copyWith(
+      {Value<int>? careerId, Value<int>? studioPoints}) {
+    return AgencyStatesCompanion(
+      careerId: careerId ?? this.careerId,
+      studioPoints: studioPoints ?? this.studioPoints,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (careerId.present) {
+      map['career_id'] = Variable<int>(careerId.value);
+    }
+    if (studioPoints.present) {
+      map['studio_points'] = Variable<int>(studioPoints.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgencyStatesCompanion(')
+          ..write('careerId: $careerId, ')
+          ..write('studioPoints: $studioPoints')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RivalGroupsTable extends RivalGroups
+    with TableInfo<$RivalGroupsTable, RivalGroup> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RivalGroupsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _careerIdMeta =
+      const VerificationMeta('careerId');
+  @override
+  late final GeneratedColumn<int> careerId = GeneratedColumn<int>(
+      'career_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_careers (id)'));
+  static const VerificationMeta _rivalKeyMeta =
+      const VerificationMeta('rivalKey');
+  @override
+  late final GeneratedColumn<String> rivalKey = GeneratedColumn<String>(
+      'rival_key', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _heatMeta = const VerificationMeta('heat');
+  @override
+  late final GeneratedColumn<int> heat = GeneratedColumn<int>(
+      'heat', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(20));
+  static const VerificationMeta _lastReleaseWeekMeta =
+      const VerificationMeta('lastReleaseWeek');
+  @override
+  late final GeneratedColumn<int> lastReleaseWeek = GeneratedColumn<int>(
+      'last_release_week', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  @override
+  List<GeneratedColumn> get $columns =>
+      [id, careerId, rivalKey, heat, lastReleaseWeek];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rival_groups';
+  @override
+  VerificationContext validateIntegrity(Insertable<RivalGroup> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('career_id')) {
+      context.handle(_careerIdMeta,
+          careerId.isAcceptableOrUnknown(data['career_id']!, _careerIdMeta));
+    } else if (isInserting) {
+      context.missing(_careerIdMeta);
+    }
+    if (data.containsKey('rival_key')) {
+      context.handle(_rivalKeyMeta,
+          rivalKey.isAcceptableOrUnknown(data['rival_key']!, _rivalKeyMeta));
+    } else if (isInserting) {
+      context.missing(_rivalKeyMeta);
+    }
+    if (data.containsKey('heat')) {
+      context.handle(
+          _heatMeta, heat.isAcceptableOrUnknown(data['heat']!, _heatMeta));
+    }
+    if (data.containsKey('last_release_week')) {
+      context.handle(
+          _lastReleaseWeekMeta,
+          lastReleaseWeek.isAcceptableOrUnknown(
+              data['last_release_week']!, _lastReleaseWeekMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+        {careerId, rivalKey},
+      ];
+  @override
+  RivalGroup map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RivalGroup(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      careerId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}career_id'])!,
+      rivalKey: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}rival_key'])!,
+      heat: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}heat'])!,
+      lastReleaseWeek: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}last_release_week'])!,
+    );
+  }
+
+  @override
+  $RivalGroupsTable createAlias(String alias) {
+    return $RivalGroupsTable(attachedDatabase, alias);
+  }
+}
+
+class RivalGroup extends DataClass implements Insertable<RivalGroup> {
+  final int id;
+  final int careerId;
+  final String rivalKey;
+  final int heat;
+  final int lastReleaseWeek;
+  const RivalGroup(
+      {required this.id,
+      required this.careerId,
+      required this.rivalKey,
+      required this.heat,
+      required this.lastReleaseWeek});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['career_id'] = Variable<int>(careerId);
+    map['rival_key'] = Variable<String>(rivalKey);
+    map['heat'] = Variable<int>(heat);
+    map['last_release_week'] = Variable<int>(lastReleaseWeek);
+    return map;
+  }
+
+  RivalGroupsCompanion toCompanion(bool nullToAbsent) {
+    return RivalGroupsCompanion(
+      id: Value(id),
+      careerId: Value(careerId),
+      rivalKey: Value(rivalKey),
+      heat: Value(heat),
+      lastReleaseWeek: Value(lastReleaseWeek),
+    );
+  }
+
+  factory RivalGroup.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RivalGroup(
+      id: serializer.fromJson<int>(json['id']),
+      careerId: serializer.fromJson<int>(json['careerId']),
+      rivalKey: serializer.fromJson<String>(json['rivalKey']),
+      heat: serializer.fromJson<int>(json['heat']),
+      lastReleaseWeek: serializer.fromJson<int>(json['lastReleaseWeek']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'careerId': serializer.toJson<int>(careerId),
+      'rivalKey': serializer.toJson<String>(rivalKey),
+      'heat': serializer.toJson<int>(heat),
+      'lastReleaseWeek': serializer.toJson<int>(lastReleaseWeek),
+    };
+  }
+
+  RivalGroup copyWith(
+          {int? id,
+          int? careerId,
+          String? rivalKey,
+          int? heat,
+          int? lastReleaseWeek}) =>
+      RivalGroup(
+        id: id ?? this.id,
+        careerId: careerId ?? this.careerId,
+        rivalKey: rivalKey ?? this.rivalKey,
+        heat: heat ?? this.heat,
+        lastReleaseWeek: lastReleaseWeek ?? this.lastReleaseWeek,
+      );
+  RivalGroup copyWithCompanion(RivalGroupsCompanion data) {
+    return RivalGroup(
+      id: data.id.present ? data.id.value : this.id,
+      careerId: data.careerId.present ? data.careerId.value : this.careerId,
+      rivalKey: data.rivalKey.present ? data.rivalKey.value : this.rivalKey,
+      heat: data.heat.present ? data.heat.value : this.heat,
+      lastReleaseWeek: data.lastReleaseWeek.present
+          ? data.lastReleaseWeek.value
+          : this.lastReleaseWeek,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RivalGroup(')
+          ..write('id: $id, ')
+          ..write('careerId: $careerId, ')
+          ..write('rivalKey: $rivalKey, ')
+          ..write('heat: $heat, ')
+          ..write('lastReleaseWeek: $lastReleaseWeek')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, careerId, rivalKey, heat, lastReleaseWeek);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RivalGroup &&
+          other.id == this.id &&
+          other.careerId == this.careerId &&
+          other.rivalKey == this.rivalKey &&
+          other.heat == this.heat &&
+          other.lastReleaseWeek == this.lastReleaseWeek);
+}
+
+class RivalGroupsCompanion extends UpdateCompanion<RivalGroup> {
+  final Value<int> id;
+  final Value<int> careerId;
+  final Value<String> rivalKey;
+  final Value<int> heat;
+  final Value<int> lastReleaseWeek;
+  const RivalGroupsCompanion({
+    this.id = const Value.absent(),
+    this.careerId = const Value.absent(),
+    this.rivalKey = const Value.absent(),
+    this.heat = const Value.absent(),
+    this.lastReleaseWeek = const Value.absent(),
+  });
+  RivalGroupsCompanion.insert({
+    this.id = const Value.absent(),
+    required int careerId,
+    required String rivalKey,
+    this.heat = const Value.absent(),
+    this.lastReleaseWeek = const Value.absent(),
+  })  : careerId = Value(careerId),
+        rivalKey = Value(rivalKey);
+  static Insertable<RivalGroup> custom({
+    Expression<int>? id,
+    Expression<int>? careerId,
+    Expression<String>? rivalKey,
+    Expression<int>? heat,
+    Expression<int>? lastReleaseWeek,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (careerId != null) 'career_id': careerId,
+      if (rivalKey != null) 'rival_key': rivalKey,
+      if (heat != null) 'heat': heat,
+      if (lastReleaseWeek != null) 'last_release_week': lastReleaseWeek,
+    });
+  }
+
+  RivalGroupsCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? careerId,
+      Value<String>? rivalKey,
+      Value<int>? heat,
+      Value<int>? lastReleaseWeek}) {
+    return RivalGroupsCompanion(
+      id: id ?? this.id,
+      careerId: careerId ?? this.careerId,
+      rivalKey: rivalKey ?? this.rivalKey,
+      heat: heat ?? this.heat,
+      lastReleaseWeek: lastReleaseWeek ?? this.lastReleaseWeek,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (careerId.present) {
+      map['career_id'] = Variable<int>(careerId.value);
+    }
+    if (rivalKey.present) {
+      map['rival_key'] = Variable<String>(rivalKey.value);
+    }
+    if (heat.present) {
+      map['heat'] = Variable<int>(heat.value);
+    }
+    if (lastReleaseWeek.present) {
+      map['last_release_week'] = Variable<int>(lastReleaseWeek.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RivalGroupsCompanion(')
+          ..write('id: $id, ')
+          ..write('careerId: $careerId, ')
+          ..write('rivalKey: $rivalKey, ')
+          ..write('heat: $heat, ')
+          ..write('lastReleaseWeek: $lastReleaseWeek')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RivalSongsTable extends RivalSongs
+    with TableInfo<$RivalSongsTable, RivalSong> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RivalSongsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _careerIdMeta =
+      const VerificationMeta('careerId');
+  @override
+  late final GeneratedColumn<int> careerId = GeneratedColumn<int>(
+      'career_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_careers (id)'));
+  static const VerificationMeta _rivalKeyMeta =
+      const VerificationMeta('rivalKey');
+  @override
+  late final GeneratedColumn<String> rivalKey = GeneratedColumn<String>(
+      'rival_key', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+      'title', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _qualityMeta =
+      const VerificationMeta('quality');
+  @override
+  late final GeneratedColumn<int> quality = GeneratedColumn<int>(
+      'quality', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _releaseWeekMeta =
+      const VerificationMeta('releaseWeek');
+  @override
+  late final GeneratedColumn<int> releaseWeek = GeneratedColumn<int>(
+      'release_week', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _positionMeta =
+      const VerificationMeta('position');
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+      'position', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  @override
+  List<GeneratedColumn> get $columns =>
+      [id, careerId, rivalKey, title, quality, releaseWeek, position];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rival_songs';
+  @override
+  VerificationContext validateIntegrity(Insertable<RivalSong> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('career_id')) {
+      context.handle(_careerIdMeta,
+          careerId.isAcceptableOrUnknown(data['career_id']!, _careerIdMeta));
+    } else if (isInserting) {
+      context.missing(_careerIdMeta);
+    }
+    if (data.containsKey('rival_key')) {
+      context.handle(_rivalKeyMeta,
+          rivalKey.isAcceptableOrUnknown(data['rival_key']!, _rivalKeyMeta));
+    } else if (isInserting) {
+      context.missing(_rivalKeyMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('quality')) {
+      context.handle(_qualityMeta,
+          quality.isAcceptableOrUnknown(data['quality']!, _qualityMeta));
+    } else if (isInserting) {
+      context.missing(_qualityMeta);
+    }
+    if (data.containsKey('release_week')) {
+      context.handle(
+          _releaseWeekMeta,
+          releaseWeek.isAcceptableOrUnknown(
+              data['release_week']!, _releaseWeekMeta));
+    } else if (isInserting) {
+      context.missing(_releaseWeekMeta);
+    }
+    if (data.containsKey('position')) {
+      context.handle(_positionMeta,
+          position.isAcceptableOrUnknown(data['position']!, _positionMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RivalSong map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RivalSong(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      careerId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}career_id'])!,
+      rivalKey: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}rival_key'])!,
+      title: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      quality: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}quality'])!,
+      releaseWeek: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}release_week'])!,
+      position: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}position']),
+    );
+  }
+
+  @override
+  $RivalSongsTable createAlias(String alias) {
+    return $RivalSongsTable(attachedDatabase, alias);
+  }
+}
+
+class RivalSong extends DataClass implements Insertable<RivalSong> {
+  final int id;
+  final int careerId;
+  final String rivalKey;
+  final String title;
+  final int quality;
+  final int releaseWeek;
+  final int? position;
+  const RivalSong(
+      {required this.id,
+      required this.careerId,
+      required this.rivalKey,
+      required this.title,
+      required this.quality,
+      required this.releaseWeek,
+      this.position});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['career_id'] = Variable<int>(careerId);
+    map['rival_key'] = Variable<String>(rivalKey);
+    map['title'] = Variable<String>(title);
+    map['quality'] = Variable<int>(quality);
+    map['release_week'] = Variable<int>(releaseWeek);
+    if (!nullToAbsent || position != null) {
+      map['position'] = Variable<int>(position);
+    }
+    return map;
+  }
+
+  RivalSongsCompanion toCompanion(bool nullToAbsent) {
+    return RivalSongsCompanion(
+      id: Value(id),
+      careerId: Value(careerId),
+      rivalKey: Value(rivalKey),
+      title: Value(title),
+      quality: Value(quality),
+      releaseWeek: Value(releaseWeek),
+      position: position == null && nullToAbsent
+          ? const Value.absent()
+          : Value(position),
+    );
+  }
+
+  factory RivalSong.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RivalSong(
+      id: serializer.fromJson<int>(json['id']),
+      careerId: serializer.fromJson<int>(json['careerId']),
+      rivalKey: serializer.fromJson<String>(json['rivalKey']),
+      title: serializer.fromJson<String>(json['title']),
+      quality: serializer.fromJson<int>(json['quality']),
+      releaseWeek: serializer.fromJson<int>(json['releaseWeek']),
+      position: serializer.fromJson<int?>(json['position']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'careerId': serializer.toJson<int>(careerId),
+      'rivalKey': serializer.toJson<String>(rivalKey),
+      'title': serializer.toJson<String>(title),
+      'quality': serializer.toJson<int>(quality),
+      'releaseWeek': serializer.toJson<int>(releaseWeek),
+      'position': serializer.toJson<int?>(position),
+    };
+  }
+
+  RivalSong copyWith(
+          {int? id,
+          int? careerId,
+          String? rivalKey,
+          String? title,
+          int? quality,
+          int? releaseWeek,
+          Value<int?> position = const Value.absent()}) =>
+      RivalSong(
+        id: id ?? this.id,
+        careerId: careerId ?? this.careerId,
+        rivalKey: rivalKey ?? this.rivalKey,
+        title: title ?? this.title,
+        quality: quality ?? this.quality,
+        releaseWeek: releaseWeek ?? this.releaseWeek,
+        position: position.present ? position.value : this.position,
+      );
+  RivalSong copyWithCompanion(RivalSongsCompanion data) {
+    return RivalSong(
+      id: data.id.present ? data.id.value : this.id,
+      careerId: data.careerId.present ? data.careerId.value : this.careerId,
+      rivalKey: data.rivalKey.present ? data.rivalKey.value : this.rivalKey,
+      title: data.title.present ? data.title.value : this.title,
+      quality: data.quality.present ? data.quality.value : this.quality,
+      releaseWeek:
+          data.releaseWeek.present ? data.releaseWeek.value : this.releaseWeek,
+      position: data.position.present ? data.position.value : this.position,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RivalSong(')
+          ..write('id: $id, ')
+          ..write('careerId: $careerId, ')
+          ..write('rivalKey: $rivalKey, ')
+          ..write('title: $title, ')
+          ..write('quality: $quality, ')
+          ..write('releaseWeek: $releaseWeek, ')
+          ..write('position: $position')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      id, careerId, rivalKey, title, quality, releaseWeek, position);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RivalSong &&
+          other.id == this.id &&
+          other.careerId == this.careerId &&
+          other.rivalKey == this.rivalKey &&
+          other.title == this.title &&
+          other.quality == this.quality &&
+          other.releaseWeek == this.releaseWeek &&
+          other.position == this.position);
+}
+
+class RivalSongsCompanion extends UpdateCompanion<RivalSong> {
+  final Value<int> id;
+  final Value<int> careerId;
+  final Value<String> rivalKey;
+  final Value<String> title;
+  final Value<int> quality;
+  final Value<int> releaseWeek;
+  final Value<int?> position;
+  const RivalSongsCompanion({
+    this.id = const Value.absent(),
+    this.careerId = const Value.absent(),
+    this.rivalKey = const Value.absent(),
+    this.title = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.releaseWeek = const Value.absent(),
+    this.position = const Value.absent(),
+  });
+  RivalSongsCompanion.insert({
+    this.id = const Value.absent(),
+    required int careerId,
+    required String rivalKey,
+    required String title,
+    required int quality,
+    required int releaseWeek,
+    this.position = const Value.absent(),
+  })  : careerId = Value(careerId),
+        rivalKey = Value(rivalKey),
+        title = Value(title),
+        quality = Value(quality),
+        releaseWeek = Value(releaseWeek);
+  static Insertable<RivalSong> custom({
+    Expression<int>? id,
+    Expression<int>? careerId,
+    Expression<String>? rivalKey,
+    Expression<String>? title,
+    Expression<int>? quality,
+    Expression<int>? releaseWeek,
+    Expression<int>? position,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (careerId != null) 'career_id': careerId,
+      if (rivalKey != null) 'rival_key': rivalKey,
+      if (title != null) 'title': title,
+      if (quality != null) 'quality': quality,
+      if (releaseWeek != null) 'release_week': releaseWeek,
+      if (position != null) 'position': position,
+    });
+  }
+
+  RivalSongsCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? careerId,
+      Value<String>? rivalKey,
+      Value<String>? title,
+      Value<int>? quality,
+      Value<int>? releaseWeek,
+      Value<int?>? position}) {
+    return RivalSongsCompanion(
+      id: id ?? this.id,
+      careerId: careerId ?? this.careerId,
+      rivalKey: rivalKey ?? this.rivalKey,
+      title: title ?? this.title,
+      quality: quality ?? this.quality,
+      releaseWeek: releaseWeek ?? this.releaseWeek,
+      position: position ?? this.position,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (careerId.present) {
+      map['career_id'] = Variable<int>(careerId.value);
+    }
+    if (rivalKey.present) {
+      map['rival_key'] = Variable<String>(rivalKey.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (quality.present) {
+      map['quality'] = Variable<int>(quality.value);
+    }
+    if (releaseWeek.present) {
+      map['release_week'] = Variable<int>(releaseWeek.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RivalSongsCompanion(')
+          ..write('id: $id, ')
+          ..write('careerId: $careerId, ')
+          ..write('rivalKey: $rivalKey, ')
+          ..write('title: $title, ')
+          ..write('quality: $quality, ')
+          ..write('releaseWeek: $releaseWeek, ')
+          ..write('position: $position')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $StoryArcsTable extends StoryArcs
+    with TableInfo<$StoryArcsTable, StoryArc> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StoryArcsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _careerIdMeta =
+      const VerificationMeta('careerId');
+  @override
+  late final GeneratedColumn<int> careerId = GeneratedColumn<int>(
+      'career_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_careers (id)'));
+  static const VerificationMeta _storyKeyMeta =
+      const VerificationMeta('storyKey');
+  @override
+  late final GeneratedColumn<String> storyKey = GeneratedColumn<String>(
+      'story_key', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _idolIdMeta = const VerificationMeta('idolId');
+  @override
+  late final GeneratedColumn<int> idolId = GeneratedColumn<int>(
+      'idol_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_idols (id)'));
+  static const VerificationMeta _partnerIdMeta =
+      const VerificationMeta('partnerId');
+  @override
+  late final GeneratedColumn<int> partnerId = GeneratedColumn<int>(
+      'partner_id', aliasedName, true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_idols (id)'));
+  static const VerificationMeta _nodeMeta = const VerificationMeta('node');
+  @override
+  late final GeneratedColumn<String> node = GeneratedColumn<String>(
+      'node', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _nextWeekMeta =
+      const VerificationMeta('nextWeek');
+  @override
+  late final GeneratedColumn<int> nextWeek = GeneratedColumn<int>(
+      'next_week', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+      'status', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('active'));
+  @override
+  List<GeneratedColumn> get $columns =>
+      [id, careerId, storyKey, idolId, partnerId, node, nextWeek, status];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'story_arcs';
+  @override
+  VerificationContext validateIntegrity(Insertable<StoryArc> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('career_id')) {
+      context.handle(_careerIdMeta,
+          careerId.isAcceptableOrUnknown(data['career_id']!, _careerIdMeta));
+    } else if (isInserting) {
+      context.missing(_careerIdMeta);
+    }
+    if (data.containsKey('story_key')) {
+      context.handle(_storyKeyMeta,
+          storyKey.isAcceptableOrUnknown(data['story_key']!, _storyKeyMeta));
+    } else if (isInserting) {
+      context.missing(_storyKeyMeta);
+    }
+    if (data.containsKey('idol_id')) {
+      context.handle(_idolIdMeta,
+          idolId.isAcceptableOrUnknown(data['idol_id']!, _idolIdMeta));
+    } else if (isInserting) {
+      context.missing(_idolIdMeta);
+    }
+    if (data.containsKey('partner_id')) {
+      context.handle(_partnerIdMeta,
+          partnerId.isAcceptableOrUnknown(data['partner_id']!, _partnerIdMeta));
+    }
+    if (data.containsKey('node')) {
+      context.handle(
+          _nodeMeta, node.isAcceptableOrUnknown(data['node']!, _nodeMeta));
+    } else if (isInserting) {
+      context.missing(_nodeMeta);
+    }
+    if (data.containsKey('next_week')) {
+      context.handle(_nextWeekMeta,
+          nextWeek.isAcceptableOrUnknown(data['next_week']!, _nextWeekMeta));
+    } else if (isInserting) {
+      context.missing(_nextWeekMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta,
+          status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StoryArc map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StoryArc(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      careerId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}career_id'])!,
+      storyKey: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}story_key'])!,
+      idolId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}idol_id'])!,
+      partnerId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}partner_id']),
+      node: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}node'])!,
+      nextWeek: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}next_week'])!,
+      status: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+    );
+  }
+
+  @override
+  $StoryArcsTable createAlias(String alias) {
+    return $StoryArcsTable(attachedDatabase, alias);
+  }
+}
+
+class StoryArc extends DataClass implements Insertable<StoryArc> {
+  final int id;
+  final int careerId;
+  final String storyKey;
+  final int idolId;
+  final int? partnerId;
+  final String node;
+  final int nextWeek;
+  final String status;
+  const StoryArc(
+      {required this.id,
+      required this.careerId,
+      required this.storyKey,
+      required this.idolId,
+      this.partnerId,
+      required this.node,
+      required this.nextWeek,
+      required this.status});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['career_id'] = Variable<int>(careerId);
+    map['story_key'] = Variable<String>(storyKey);
+    map['idol_id'] = Variable<int>(idolId);
+    if (!nullToAbsent || partnerId != null) {
+      map['partner_id'] = Variable<int>(partnerId);
+    }
+    map['node'] = Variable<String>(node);
+    map['next_week'] = Variable<int>(nextWeek);
+    map['status'] = Variable<String>(status);
+    return map;
+  }
+
+  StoryArcsCompanion toCompanion(bool nullToAbsent) {
+    return StoryArcsCompanion(
+      id: Value(id),
+      careerId: Value(careerId),
+      storyKey: Value(storyKey),
+      idolId: Value(idolId),
+      partnerId: partnerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(partnerId),
+      node: Value(node),
+      nextWeek: Value(nextWeek),
+      status: Value(status),
+    );
+  }
+
+  factory StoryArc.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StoryArc(
+      id: serializer.fromJson<int>(json['id']),
+      careerId: serializer.fromJson<int>(json['careerId']),
+      storyKey: serializer.fromJson<String>(json['storyKey']),
+      idolId: serializer.fromJson<int>(json['idolId']),
+      partnerId: serializer.fromJson<int?>(json['partnerId']),
+      node: serializer.fromJson<String>(json['node']),
+      nextWeek: serializer.fromJson<int>(json['nextWeek']),
+      status: serializer.fromJson<String>(json['status']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'careerId': serializer.toJson<int>(careerId),
+      'storyKey': serializer.toJson<String>(storyKey),
+      'idolId': serializer.toJson<int>(idolId),
+      'partnerId': serializer.toJson<int?>(partnerId),
+      'node': serializer.toJson<String>(node),
+      'nextWeek': serializer.toJson<int>(nextWeek),
+      'status': serializer.toJson<String>(status),
+    };
+  }
+
+  StoryArc copyWith(
+          {int? id,
+          int? careerId,
+          String? storyKey,
+          int? idolId,
+          Value<int?> partnerId = const Value.absent(),
+          String? node,
+          int? nextWeek,
+          String? status}) =>
+      StoryArc(
+        id: id ?? this.id,
+        careerId: careerId ?? this.careerId,
+        storyKey: storyKey ?? this.storyKey,
+        idolId: idolId ?? this.idolId,
+        partnerId: partnerId.present ? partnerId.value : this.partnerId,
+        node: node ?? this.node,
+        nextWeek: nextWeek ?? this.nextWeek,
+        status: status ?? this.status,
+      );
+  StoryArc copyWithCompanion(StoryArcsCompanion data) {
+    return StoryArc(
+      id: data.id.present ? data.id.value : this.id,
+      careerId: data.careerId.present ? data.careerId.value : this.careerId,
+      storyKey: data.storyKey.present ? data.storyKey.value : this.storyKey,
+      idolId: data.idolId.present ? data.idolId.value : this.idolId,
+      partnerId: data.partnerId.present ? data.partnerId.value : this.partnerId,
+      node: data.node.present ? data.node.value : this.node,
+      nextWeek: data.nextWeek.present ? data.nextWeek.value : this.nextWeek,
+      status: data.status.present ? data.status.value : this.status,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StoryArc(')
+          ..write('id: $id, ')
+          ..write('careerId: $careerId, ')
+          ..write('storyKey: $storyKey, ')
+          ..write('idolId: $idolId, ')
+          ..write('partnerId: $partnerId, ')
+          ..write('node: $node, ')
+          ..write('nextWeek: $nextWeek, ')
+          ..write('status: $status')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      id, careerId, storyKey, idolId, partnerId, node, nextWeek, status);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StoryArc &&
+          other.id == this.id &&
+          other.careerId == this.careerId &&
+          other.storyKey == this.storyKey &&
+          other.idolId == this.idolId &&
+          other.partnerId == this.partnerId &&
+          other.node == this.node &&
+          other.nextWeek == this.nextWeek &&
+          other.status == this.status);
+}
+
+class StoryArcsCompanion extends UpdateCompanion<StoryArc> {
+  final Value<int> id;
+  final Value<int> careerId;
+  final Value<String> storyKey;
+  final Value<int> idolId;
+  final Value<int?> partnerId;
+  final Value<String> node;
+  final Value<int> nextWeek;
+  final Value<String> status;
+  const StoryArcsCompanion({
+    this.id = const Value.absent(),
+    this.careerId = const Value.absent(),
+    this.storyKey = const Value.absent(),
+    this.idolId = const Value.absent(),
+    this.partnerId = const Value.absent(),
+    this.node = const Value.absent(),
+    this.nextWeek = const Value.absent(),
+    this.status = const Value.absent(),
+  });
+  StoryArcsCompanion.insert({
+    this.id = const Value.absent(),
+    required int careerId,
+    required String storyKey,
+    required int idolId,
+    this.partnerId = const Value.absent(),
+    required String node,
+    required int nextWeek,
+    this.status = const Value.absent(),
+  })  : careerId = Value(careerId),
+        storyKey = Value(storyKey),
+        idolId = Value(idolId),
+        node = Value(node),
+        nextWeek = Value(nextWeek);
+  static Insertable<StoryArc> custom({
+    Expression<int>? id,
+    Expression<int>? careerId,
+    Expression<String>? storyKey,
+    Expression<int>? idolId,
+    Expression<int>? partnerId,
+    Expression<String>? node,
+    Expression<int>? nextWeek,
+    Expression<String>? status,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (careerId != null) 'career_id': careerId,
+      if (storyKey != null) 'story_key': storyKey,
+      if (idolId != null) 'idol_id': idolId,
+      if (partnerId != null) 'partner_id': partnerId,
+      if (node != null) 'node': node,
+      if (nextWeek != null) 'next_week': nextWeek,
+      if (status != null) 'status': status,
+    });
+  }
+
+  StoryArcsCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? careerId,
+      Value<String>? storyKey,
+      Value<int>? idolId,
+      Value<int?>? partnerId,
+      Value<String>? node,
+      Value<int>? nextWeek,
+      Value<String>? status}) {
+    return StoryArcsCompanion(
+      id: id ?? this.id,
+      careerId: careerId ?? this.careerId,
+      storyKey: storyKey ?? this.storyKey,
+      idolId: idolId ?? this.idolId,
+      partnerId: partnerId ?? this.partnerId,
+      node: node ?? this.node,
+      nextWeek: nextWeek ?? this.nextWeek,
+      status: status ?? this.status,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (careerId.present) {
+      map['career_id'] = Variable<int>(careerId.value);
+    }
+    if (storyKey.present) {
+      map['story_key'] = Variable<String>(storyKey.value);
+    }
+    if (idolId.present) {
+      map['idol_id'] = Variable<int>(idolId.value);
+    }
+    if (partnerId.present) {
+      map['partner_id'] = Variable<int>(partnerId.value);
+    }
+    if (node.present) {
+      map['node'] = Variable<String>(node.value);
+    }
+    if (nextWeek.present) {
+      map['next_week'] = Variable<int>(nextWeek.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StoryArcsCompanion(')
+          ..write('id: $id, ')
+          ..write('careerId: $careerId, ')
+          ..write('storyKey: $storyKey, ')
+          ..write('idolId: $idolId, ')
+          ..write('partnerId: $partnerId, ')
+          ..write('node: $node, ')
+          ..write('nextWeek: $nextWeek, ')
+          ..write('status: $status')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $IdolPerksTable extends IdolPerks
+    with TableInfo<$IdolPerksTable, IdolPerk> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $IdolPerksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idolIdMeta = const VerificationMeta('idolId');
+  @override
+  late final GeneratedColumn<int> idolId = GeneratedColumn<int>(
+      'idol_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES player_idols (id)'));
+  static const VerificationMeta _perkKeyMeta =
+      const VerificationMeta('perkKey');
+  @override
+  late final GeneratedColumn<String> perkKey = GeneratedColumn<String>(
+      'perk_key', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [idolId, perkKey];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'idol_perks';
+  @override
+  VerificationContext validateIntegrity(Insertable<IdolPerk> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('idol_id')) {
+      context.handle(_idolIdMeta,
+          idolId.isAcceptableOrUnknown(data['idol_id']!, _idolIdMeta));
+    } else if (isInserting) {
+      context.missing(_idolIdMeta);
+    }
+    if (data.containsKey('perk_key')) {
+      context.handle(_perkKeyMeta,
+          perkKey.isAcceptableOrUnknown(data['perk_key']!, _perkKeyMeta));
+    } else if (isInserting) {
+      context.missing(_perkKeyMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {idolId, perkKey};
+  @override
+  IdolPerk map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return IdolPerk(
+      idolId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}idol_id'])!,
+      perkKey: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}perk_key'])!,
+    );
+  }
+
+  @override
+  $IdolPerksTable createAlias(String alias) {
+    return $IdolPerksTable(attachedDatabase, alias);
+  }
+}
+
+class IdolPerk extends DataClass implements Insertable<IdolPerk> {
+  final int idolId;
+  final String perkKey;
+  const IdolPerk({required this.idolId, required this.perkKey});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['idol_id'] = Variable<int>(idolId);
+    map['perk_key'] = Variable<String>(perkKey);
+    return map;
+  }
+
+  IdolPerksCompanion toCompanion(bool nullToAbsent) {
+    return IdolPerksCompanion(
+      idolId: Value(idolId),
+      perkKey: Value(perkKey),
+    );
+  }
+
+  factory IdolPerk.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return IdolPerk(
+      idolId: serializer.fromJson<int>(json['idolId']),
+      perkKey: serializer.fromJson<String>(json['perkKey']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'idolId': serializer.toJson<int>(idolId),
+      'perkKey': serializer.toJson<String>(perkKey),
+    };
+  }
+
+  IdolPerk copyWith({int? idolId, String? perkKey}) => IdolPerk(
+        idolId: idolId ?? this.idolId,
+        perkKey: perkKey ?? this.perkKey,
+      );
+  IdolPerk copyWithCompanion(IdolPerksCompanion data) {
+    return IdolPerk(
+      idolId: data.idolId.present ? data.idolId.value : this.idolId,
+      perkKey: data.perkKey.present ? data.perkKey.value : this.perkKey,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('IdolPerk(')
+          ..write('idolId: $idolId, ')
+          ..write('perkKey: $perkKey')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(idolId, perkKey);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is IdolPerk &&
+          other.idolId == this.idolId &&
+          other.perkKey == this.perkKey);
+}
+
+class IdolPerksCompanion extends UpdateCompanion<IdolPerk> {
+  final Value<int> idolId;
+  final Value<String> perkKey;
+  final Value<int> rowid;
+  const IdolPerksCompanion({
+    this.idolId = const Value.absent(),
+    this.perkKey = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  IdolPerksCompanion.insert({
+    required int idolId,
+    required String perkKey,
+    this.rowid = const Value.absent(),
+  })  : idolId = Value(idolId),
+        perkKey = Value(perkKey);
+  static Insertable<IdolPerk> custom({
+    Expression<int>? idolId,
+    Expression<String>? perkKey,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (idolId != null) 'idol_id': idolId,
+      if (perkKey != null) 'perk_key': perkKey,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  IdolPerksCompanion copyWith(
+      {Value<int>? idolId, Value<String>? perkKey, Value<int>? rowid}) {
+    return IdolPerksCompanion(
+      idolId: idolId ?? this.idolId,
+      perkKey: perkKey ?? this.perkKey,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (idolId.present) {
+      map['idol_id'] = Variable<int>(idolId.value);
+    }
+    if (perkKey.present) {
+      map['perk_key'] = Variable<String>(perkKey.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('IdolPerksCompanion(')
+          ..write('idolId: $idolId, ')
+          ..write('perkKey: $perkKey, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -11971,6 +13718,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RivalMilestonesTable rivalMilestones =
       $RivalMilestonesTable(this);
   late final $MonthlyStatsTable monthlyStats = $MonthlyStatsTable(this);
+  late final $WeeklyPlansTable weeklyPlans = $WeeklyPlansTable(this);
+  late final $AgencyStatesTable agencyStates = $AgencyStatesTable(this);
+  late final $RivalGroupsTable rivalGroups = $RivalGroupsTable(this);
+  late final $RivalSongsTable rivalSongs = $RivalSongsTable(this);
+  late final $StoryArcsTable storyArcs = $StoryArcsTable(this);
+  late final $IdolPerksTable idolPerks = $IdolPerksTable(this);
   late final Index idxPlayerIdolsCareer = Index('idx_player_idols_career',
       'CREATE INDEX idx_player_idols_career ON player_idols (career_id)');
   late final Index idxChemistryIdols = Index('idx_chemistry_idols',
@@ -12014,6 +13767,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         rivals,
         rivalMilestones,
         monthlyStats,
+        weeklyPlans,
+        agencyStates,
+        rivalGroups,
+        rivalSongs,
+        storyArcs,
+        idolPerks,
         idxPlayerIdolsCareer,
         idxChemistryIdols,
         idxGroupMembersGroup,
@@ -12904,6 +14663,76 @@ final class $$PlayerCareersTableReferences
     return ProcessedTableManager(
         manager.$state.copyWith(prefetchedData: cache));
   }
+
+  static MultiTypedResultKey<$WeeklyPlansTable, List<WeeklyPlan>>
+      _weeklyPlansRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.weeklyPlans,
+              aliasName: 'player_careers__id__weekly_plans__career_id');
+
+  $$WeeklyPlansTableProcessedTableManager get weeklyPlansRefs {
+    final manager = $$WeeklyPlansTableTableManager($_db, $_db.weeklyPlans)
+        .filter((f) => f.careerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_weeklyPlansRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
+  static MultiTypedResultKey<$AgencyStatesTable, List<AgencyState>>
+      _agencyStatesRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.agencyStates,
+              aliasName: 'player_careers__id__agency_states__career_id');
+
+  $$AgencyStatesTableProcessedTableManager get agencyStatesRefs {
+    final manager = $$AgencyStatesTableTableManager($_db, $_db.agencyStates)
+        .filter((f) => f.careerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_agencyStatesRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
+  static MultiTypedResultKey<$RivalGroupsTable, List<RivalGroup>>
+      _rivalGroupsRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.rivalGroups,
+              aliasName: 'player_careers__id__rival_groups__career_id');
+
+  $$RivalGroupsTableProcessedTableManager get rivalGroupsRefs {
+    final manager = $$RivalGroupsTableTableManager($_db, $_db.rivalGroups)
+        .filter((f) => f.careerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_rivalGroupsRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
+  static MultiTypedResultKey<$RivalSongsTable, List<RivalSong>>
+      _rivalSongsRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.rivalSongs,
+              aliasName: 'player_careers__id__rival_songs__career_id');
+
+  $$RivalSongsTableProcessedTableManager get rivalSongsRefs {
+    final manager = $$RivalSongsTableTableManager($_db, $_db.rivalSongs)
+        .filter((f) => f.careerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_rivalSongsRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
+  static MultiTypedResultKey<$StoryArcsTable, List<StoryArc>>
+      _storyArcsRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.storyArcs,
+              aliasName: 'player_careers__id__story_arcs__career_id');
+
+  $$StoryArcsTableProcessedTableManager get storyArcsRefs {
+    final manager = $$StoryArcsTableTableManager($_db, $_db.storyArcs)
+        .filter((f) => f.careerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_storyArcsRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
 }
 
 class $$PlayerCareersTableFilterComposer
@@ -13178,6 +15007,111 @@ class $$PlayerCareersTableFilterComposer
             $$MonthlyStatsTableFilterComposer(
               $db: $db,
               $table: $db.monthlyStats,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> weeklyPlansRefs(
+      Expression<bool> Function($$WeeklyPlansTableFilterComposer f) f) {
+    final $$WeeklyPlansTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.weeklyPlans,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$WeeklyPlansTableFilterComposer(
+              $db: $db,
+              $table: $db.weeklyPlans,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> agencyStatesRefs(
+      Expression<bool> Function($$AgencyStatesTableFilterComposer f) f) {
+    final $$AgencyStatesTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.agencyStates,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$AgencyStatesTableFilterComposer(
+              $db: $db,
+              $table: $db.agencyStates,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> rivalGroupsRefs(
+      Expression<bool> Function($$RivalGroupsTableFilterComposer f) f) {
+    final $$RivalGroupsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.rivalGroups,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$RivalGroupsTableFilterComposer(
+              $db: $db,
+              $table: $db.rivalGroups,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> rivalSongsRefs(
+      Expression<bool> Function($$RivalSongsTableFilterComposer f) f) {
+    final $$RivalSongsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.rivalSongs,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$RivalSongsTableFilterComposer(
+              $db: $db,
+              $table: $db.rivalSongs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> storyArcsRefs(
+      Expression<bool> Function($$StoryArcsTableFilterComposer f) f) {
+    final $$StoryArcsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.storyArcs,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$StoryArcsTableFilterComposer(
+              $db: $db,
+              $table: $db.storyArcs,
               $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
               joinBuilder: joinBuilder,
               $removeJoinBuilderFromRootComposer:
@@ -13519,6 +15453,111 @@ class $$PlayerCareersTableAnnotationComposer
             ));
     return f(composer);
   }
+
+  Expression<T> weeklyPlansRefs<T extends Object>(
+      Expression<T> Function($$WeeklyPlansTableAnnotationComposer a) f) {
+    final $$WeeklyPlansTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.weeklyPlans,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$WeeklyPlansTableAnnotationComposer(
+              $db: $db,
+              $table: $db.weeklyPlans,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<T> agencyStatesRefs<T extends Object>(
+      Expression<T> Function($$AgencyStatesTableAnnotationComposer a) f) {
+    final $$AgencyStatesTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.agencyStates,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$AgencyStatesTableAnnotationComposer(
+              $db: $db,
+              $table: $db.agencyStates,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<T> rivalGroupsRefs<T extends Object>(
+      Expression<T> Function($$RivalGroupsTableAnnotationComposer a) f) {
+    final $$RivalGroupsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.rivalGroups,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$RivalGroupsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.rivalGroups,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<T> rivalSongsRefs<T extends Object>(
+      Expression<T> Function($$RivalSongsTableAnnotationComposer a) f) {
+    final $$RivalSongsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.rivalSongs,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$RivalSongsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.rivalSongs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<T> storyArcsRefs<T extends Object>(
+      Expression<T> Function($$StoryArcsTableAnnotationComposer a) f) {
+    final $$StoryArcsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.storyArcs,
+        getReferencedColumn: (t) => t.careerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$StoryArcsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.storyArcs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
 }
 
 class $$PlayerCareersTableTableManager extends RootTableManager<
@@ -13543,7 +15582,12 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
         bool transactionsRefs,
         bool coachesRefs,
         bool eventsRefs,
-        bool monthlyStatsRefs})> {
+        bool monthlyStatsRefs,
+        bool weeklyPlansRefs,
+        bool agencyStatesRefs,
+        bool rivalGroupsRefs,
+        bool rivalSongsRefs,
+        bool storyArcsRefs})> {
   $$PlayerCareersTableTableManager(_$AppDatabase db, $PlayerCareersTable table)
       : super(TableManagerState(
           db: db,
@@ -13631,7 +15675,12 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
               transactionsRefs = false,
               coachesRefs = false,
               eventsRefs = false,
-              monthlyStatsRefs = false}) {
+              monthlyStatsRefs = false,
+              weeklyPlansRefs = false,
+              agencyStatesRefs = false,
+              rivalGroupsRefs = false,
+              rivalSongsRefs = false,
+              storyArcsRefs = false}) {
             return PrefetchHooks(
               db: db,
               explicitlyWatchedTables: [
@@ -13645,7 +15694,12 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
                 if (transactionsRefs) db.transactions,
                 if (coachesRefs) db.coaches,
                 if (eventsRefs) db.events,
-                if (monthlyStatsRefs) db.monthlyStats
+                if (monthlyStatsRefs) db.monthlyStats,
+                if (weeklyPlansRefs) db.weeklyPlans,
+                if (agencyStatesRefs) db.agencyStates,
+                if (rivalGroupsRefs) db.rivalGroups,
+                if (rivalSongsRefs) db.rivalSongs,
+                if (storyArcsRefs) db.storyArcs
               ],
               addJoins: null,
               getPrefetchedDataCallback: (items) async {
@@ -13791,6 +15845,71 @@ class $$PlayerCareersTableTableManager extends RootTableManager<
                         referencedItemsForCurrentItem: (item,
                                 referencedItems) =>
                             referencedItems.where((e) => e.careerId == item.id),
+                        typedResults: items),
+                  if (weeklyPlansRefs)
+                    await $_getPrefetchedData<PlayerCareer, $PlayerCareersTable,
+                            WeeklyPlan>(
+                        currentTable: table,
+                        referencedTable: $$PlayerCareersTableReferences
+                            ._weeklyPlansRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerCareersTableReferences(db, table, p0)
+                                .weeklyPlansRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.careerId == item.id),
+                        typedResults: items),
+                  if (agencyStatesRefs)
+                    await $_getPrefetchedData<PlayerCareer, $PlayerCareersTable,
+                            AgencyState>(
+                        currentTable: table,
+                        referencedTable: $$PlayerCareersTableReferences
+                            ._agencyStatesRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerCareersTableReferences(db, table, p0)
+                                .agencyStatesRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.careerId == item.id),
+                        typedResults: items),
+                  if (rivalGroupsRefs)
+                    await $_getPrefetchedData<PlayerCareer, $PlayerCareersTable,
+                            RivalGroup>(
+                        currentTable: table,
+                        referencedTable: $$PlayerCareersTableReferences
+                            ._rivalGroupsRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerCareersTableReferences(db, table, p0)
+                                .rivalGroupsRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.careerId == item.id),
+                        typedResults: items),
+                  if (rivalSongsRefs)
+                    await $_getPrefetchedData<PlayerCareer, $PlayerCareersTable,
+                            RivalSong>(
+                        currentTable: table,
+                        referencedTable: $$PlayerCareersTableReferences
+                            ._rivalSongsRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerCareersTableReferences(db, table, p0)
+                                .rivalSongsRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.careerId == item.id),
+                        typedResults: items),
+                  if (storyArcsRefs)
+                    await $_getPrefetchedData<PlayerCareer, $PlayerCareersTable,
+                            StoryArc>(
+                        currentTable: table,
+                        referencedTable: $$PlayerCareersTableReferences
+                            ._storyArcsRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerCareersTableReferences(db, table, p0)
+                                .storyArcsRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.careerId == item.id),
                         typedResults: items)
                 ];
               },
@@ -13821,7 +15940,12 @@ typedef $$PlayerCareersTableProcessedTableManager = ProcessedTableManager<
         bool transactionsRefs,
         bool coachesRefs,
         bool eventsRefs,
-        bool monthlyStatsRefs})>;
+        bool monthlyStatsRefs,
+        bool weeklyPlansRefs,
+        bool agencyStatesRefs,
+        bool rivalGroupsRefs,
+        bool rivalSongsRefs,
+        bool storyArcsRefs})>;
 typedef $$GeneratedCharactersTableCreateCompanionBuilder
     = GeneratedCharactersCompanion Function({
   Value<int> id,
@@ -15513,6 +17637,62 @@ final class $$PlayerIdolsTableReferences
     return ProcessedTableManager(
         manager.$state.copyWith(prefetchedData: cache));
   }
+
+  static MultiTypedResultKey<$WeeklyPlansTable, List<WeeklyPlan>>
+      _weeklyPlansRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.weeklyPlans,
+              aliasName: 'player_idols__id__weekly_plans__idol_id');
+
+  $$WeeklyPlansTableProcessedTableManager get weeklyPlansRefs {
+    final manager = $$WeeklyPlansTableTableManager($_db, $_db.weeklyPlans)
+        .filter((f) => f.idolId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_weeklyPlansRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
+  static MultiTypedResultKey<$StoryArcsTable, List<StoryArc>>
+      _storyArcsRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.storyArcs,
+              aliasName: 'player_idols__id__story_arcs__idol_id');
+
+  $$StoryArcsTableProcessedTableManager get storyArcsRefs {
+    final manager = $$StoryArcsTableTableManager($_db, $_db.storyArcs)
+        .filter((f) => f.idolId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_storyArcsRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
+  static MultiTypedResultKey<$StoryArcsTable, List<StoryArc>>
+      _storyPartnerTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.storyArcs,
+              aliasName: 'player_idols__id__story_arcs__partner_id');
+
+  $$StoryArcsTableProcessedTableManager get storyPartner {
+    final manager = $$StoryArcsTableTableManager($_db, $_db.storyArcs)
+        .filter((f) => f.partnerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_storyPartnerTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
+
+  static MultiTypedResultKey<$IdolPerksTable, List<IdolPerk>>
+      _idolPerksRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.idolPerks,
+              aliasName: 'player_idols__id__idol_perks__idol_id');
+
+  $$IdolPerksTableProcessedTableManager get idolPerksRefs {
+    final manager = $$IdolPerksTableTableManager($_db, $_db.idolPerks)
+        .filter((f) => f.idolId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_idolPerksRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
 }
 
 class $$PlayerIdolsTableFilterComposer
@@ -15684,6 +17864,90 @@ class $$PlayerIdolsTableFilterComposer
             $$EventAffectedIdolsTableFilterComposer(
               $db: $db,
               $table: $db.eventAffectedIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> weeklyPlansRefs(
+      Expression<bool> Function($$WeeklyPlansTableFilterComposer f) f) {
+    final $$WeeklyPlansTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.weeklyPlans,
+        getReferencedColumn: (t) => t.idolId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$WeeklyPlansTableFilterComposer(
+              $db: $db,
+              $table: $db.weeklyPlans,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> storyArcsRefs(
+      Expression<bool> Function($$StoryArcsTableFilterComposer f) f) {
+    final $$StoryArcsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.storyArcs,
+        getReferencedColumn: (t) => t.idolId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$StoryArcsTableFilterComposer(
+              $db: $db,
+              $table: $db.storyArcs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> storyPartner(
+      Expression<bool> Function($$StoryArcsTableFilterComposer f) f) {
+    final $$StoryArcsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.storyArcs,
+        getReferencedColumn: (t) => t.partnerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$StoryArcsTableFilterComposer(
+              $db: $db,
+              $table: $db.storyArcs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> idolPerksRefs(
+      Expression<bool> Function($$IdolPerksTableFilterComposer f) f) {
+    final $$IdolPerksTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.idolPerks,
+        getReferencedColumn: (t) => t.idolId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$IdolPerksTableFilterComposer(
+              $db: $db,
+              $table: $db.idolPerks,
               $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
               joinBuilder: joinBuilder,
               $removeJoinBuilderFromRootComposer:
@@ -15968,6 +18232,90 @@ class $$PlayerIdolsTableAnnotationComposer
                 ));
     return f(composer);
   }
+
+  Expression<T> weeklyPlansRefs<T extends Object>(
+      Expression<T> Function($$WeeklyPlansTableAnnotationComposer a) f) {
+    final $$WeeklyPlansTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.weeklyPlans,
+        getReferencedColumn: (t) => t.idolId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$WeeklyPlansTableAnnotationComposer(
+              $db: $db,
+              $table: $db.weeklyPlans,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<T> storyArcsRefs<T extends Object>(
+      Expression<T> Function($$StoryArcsTableAnnotationComposer a) f) {
+    final $$StoryArcsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.storyArcs,
+        getReferencedColumn: (t) => t.idolId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$StoryArcsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.storyArcs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<T> storyPartner<T extends Object>(
+      Expression<T> Function($$StoryArcsTableAnnotationComposer a) f) {
+    final $$StoryArcsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.storyArcs,
+        getReferencedColumn: (t) => t.partnerId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$StoryArcsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.storyArcs,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<T> idolPerksRefs<T extends Object>(
+      Expression<T> Function($$IdolPerksTableAnnotationComposer a) f) {
+    final $$IdolPerksTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.idolPerks,
+        getReferencedColumn: (t) => t.idolId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$IdolPerksTableAnnotationComposer(
+              $db: $db,
+              $table: $db.idolPerks,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
 }
 
 class $$PlayerIdolsTableTableManager extends RootTableManager<
@@ -15987,7 +18335,11 @@ class $$PlayerIdolsTableTableManager extends RootTableManager<
         bool chemistryAsIdolA,
         bool chemistryAsIdolB,
         bool groupMembersRefs,
-        bool eventAffectedIdolsRefs})> {
+        bool eventAffectedIdolsRefs,
+        bool weeklyPlansRefs,
+        bool storyArcsRefs,
+        bool storyPartner,
+        bool idolPerksRefs})> {
   $$PlayerIdolsTableTableManager(_$AppDatabase db, $PlayerIdolsTable table)
       : super(TableManagerState(
           db: db,
@@ -16082,14 +18434,22 @@ class $$PlayerIdolsTableTableManager extends RootTableManager<
               chemistryAsIdolA = false,
               chemistryAsIdolB = false,
               groupMembersRefs = false,
-              eventAffectedIdolsRefs = false}) {
+              eventAffectedIdolsRefs = false,
+              weeklyPlansRefs = false,
+              storyArcsRefs = false,
+              storyPartner = false,
+              idolPerksRefs = false}) {
             return PrefetchHooks(
               db: db,
               explicitlyWatchedTables: [
                 if (chemistryAsIdolA) db.chemistryRelations,
                 if (chemistryAsIdolB) db.chemistryRelations,
                 if (groupMembersRefs) db.groupMembers,
-                if (eventAffectedIdolsRefs) db.eventAffectedIdols
+                if (eventAffectedIdolsRefs) db.eventAffectedIdols,
+                if (weeklyPlansRefs) db.weeklyPlans,
+                if (storyArcsRefs) db.storyArcs,
+                if (storyPartner) db.storyArcs,
+                if (idolPerksRefs) db.idolPerks
               ],
               addJoins: <
                   T extends TableManagerState<
@@ -16180,6 +18540,58 @@ class $$PlayerIdolsTableTableManager extends RootTableManager<
                         referencedItemsForCurrentItem: (item,
                                 referencedItems) =>
                             referencedItems.where((e) => e.idolId == item.id),
+                        typedResults: items),
+                  if (weeklyPlansRefs)
+                    await $_getPrefetchedData<PlayerIdol, $PlayerIdolsTable,
+                            WeeklyPlan>(
+                        currentTable: table,
+                        referencedTable: $$PlayerIdolsTableReferences
+                            ._weeklyPlansRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerIdolsTableReferences(db, table, p0)
+                                .weeklyPlansRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.idolId == item.id),
+                        typedResults: items),
+                  if (storyArcsRefs)
+                    await $_getPrefetchedData<PlayerIdol, $PlayerIdolsTable,
+                            StoryArc>(
+                        currentTable: table,
+                        referencedTable: $$PlayerIdolsTableReferences
+                            ._storyArcsRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerIdolsTableReferences(db, table, p0)
+                                .storyArcsRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.idolId == item.id),
+                        typedResults: items),
+                  if (storyPartner)
+                    await $_getPrefetchedData<PlayerIdol, $PlayerIdolsTable,
+                            StoryArc>(
+                        currentTable: table,
+                        referencedTable:
+                            $$PlayerIdolsTableReferences._storyPartnerTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerIdolsTableReferences(db, table, p0)
+                                .storyPartner,
+                        referencedItemsForCurrentItem:
+                            (item, referencedItems) => referencedItems
+                                .where((e) => e.partnerId == item.id),
+                        typedResults: items),
+                  if (idolPerksRefs)
+                    await $_getPrefetchedData<PlayerIdol, $PlayerIdolsTable,
+                            IdolPerk>(
+                        currentTable: table,
+                        referencedTable: $$PlayerIdolsTableReferences
+                            ._idolPerksRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$PlayerIdolsTableReferences(db, table, p0)
+                                .idolPerksRefs,
+                        referencedItemsForCurrentItem: (item,
+                                referencedItems) =>
+                            referencedItems.where((e) => e.idolId == item.id),
                         typedResults: items)
                 ];
               },
@@ -16205,7 +18617,11 @@ typedef $$PlayerIdolsTableProcessedTableManager = ProcessedTableManager<
         bool chemistryAsIdolA,
         bool chemistryAsIdolB,
         bool groupMembersRefs,
-        bool eventAffectedIdolsRefs})>;
+        bool eventAffectedIdolsRefs,
+        bool weeklyPlansRefs,
+        bool storyArcsRefs,
+        bool storyPartner,
+        bool idolPerksRefs})>;
 typedef $$ChemistryRelationsTableCreateCompanionBuilder
     = ChemistryRelationsCompanion Function({
   Value<int> id,
@@ -17842,6 +20258,7 @@ typedef $$SongsTableCreateCompanionBuilder = SongsCompanion Function({
   Value<int?> peakChartPosition,
   Value<int?> currentChartPosition,
   Value<int> totalStreams,
+  Value<int> monthsOnChart,
   Value<String?> lyricProfile,
   Value<int?> albumId,
 });
@@ -17855,6 +20272,7 @@ typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<int?> peakChartPosition,
   Value<int?> currentChartPosition,
   Value<int> totalStreams,
+  Value<int> monthsOnChart,
   Value<String?> lyricProfile,
   Value<int?> albumId,
 });
@@ -17911,6 +20329,9 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<int> get totalStreams => $composableBuilder(
       column: $table.totalStreams, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get monthsOnChart => $composableBuilder(
+      column: $table.monthsOnChart, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get lyricProfile => $composableBuilder(
       column: $table.lyricProfile, builder: (column) => ColumnFilters(column));
@@ -17977,6 +20398,10 @@ class $$SongsTableOrderingComposer
       column: $table.totalStreams,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get monthsOnChart => $composableBuilder(
+      column: $table.monthsOnChart,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get lyricProfile => $composableBuilder(
       column: $table.lyricProfile,
       builder: (column) => ColumnOrderings(column));
@@ -18038,6 +20463,9 @@ class $$SongsTableAnnotationComposer
   GeneratedColumn<int> get totalStreams => $composableBuilder(
       column: $table.totalStreams, builder: (column) => column);
 
+  GeneratedColumn<int> get monthsOnChart => $composableBuilder(
+      column: $table.monthsOnChart, builder: (column) => column);
+
   GeneratedColumn<String> get lyricProfile => $composableBuilder(
       column: $table.lyricProfile, builder: (column) => column);
 
@@ -18097,6 +20525,7 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<int?> peakChartPosition = const Value.absent(),
             Value<int?> currentChartPosition = const Value.absent(),
             Value<int> totalStreams = const Value.absent(),
+            Value<int> monthsOnChart = const Value.absent(),
             Value<String?> lyricProfile = const Value.absent(),
             Value<int?> albumId = const Value.absent(),
           }) =>
@@ -18110,6 +20539,7 @@ class $$SongsTableTableManager extends RootTableManager<
             peakChartPosition: peakChartPosition,
             currentChartPosition: currentChartPosition,
             totalStreams: totalStreams,
+            monthsOnChart: monthsOnChart,
             lyricProfile: lyricProfile,
             albumId: albumId,
           ),
@@ -18123,6 +20553,7 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<int?> peakChartPosition = const Value.absent(),
             Value<int?> currentChartPosition = const Value.absent(),
             Value<int> totalStreams = const Value.absent(),
+            Value<int> monthsOnChart = const Value.absent(),
             Value<String?> lyricProfile = const Value.absent(),
             Value<int?> albumId = const Value.absent(),
           }) =>
@@ -18136,6 +20567,7 @@ class $$SongsTableTableManager extends RootTableManager<
             peakChartPosition: peakChartPosition,
             currentChartPosition: currentChartPosition,
             totalStreams: totalStreams,
+            monthsOnChart: monthsOnChart,
             lyricProfile: lyricProfile,
             albumId: albumId,
           ),
@@ -22241,6 +24673,1802 @@ typedef $$MonthlyStatsTableProcessedTableManager = ProcessedTableManager<
     (MonthlyStat, $$MonthlyStatsTableReferences),
     MonthlyStat,
     PrefetchHooks Function({bool careerId, bool groupId})>;
+typedef $$WeeklyPlansTableCreateCompanionBuilder = WeeklyPlansCompanion
+    Function({
+  Value<int> idolId,
+  required int careerId,
+  required String activity,
+});
+typedef $$WeeklyPlansTableUpdateCompanionBuilder = WeeklyPlansCompanion
+    Function({
+  Value<int> idolId,
+  Value<int> careerId,
+  Value<String> activity,
+});
+
+final class $$WeeklyPlansTableReferences
+    extends BaseReferences<_$AppDatabase, $WeeklyPlansTable, WeeklyPlan> {
+  $$WeeklyPlansTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $PlayerIdolsTable _idolIdTable(_$AppDatabase db) =>
+      db.playerIdols.createAlias('weekly_plans__idol_id__player_idols__id');
+
+  $$PlayerIdolsTableProcessedTableManager get idolId {
+    final $_column = $_itemColumn<int>('idol_id')!;
+
+    final manager = $$PlayerIdolsTableTableManager($_db, $_db.playerIdols)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_idolIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+
+  static $PlayerCareersTable _careerIdTable(_$AppDatabase db) =>
+      db.playerCareers
+          .createAlias('weekly_plans__career_id__player_careers__id');
+
+  $$PlayerCareersTableProcessedTableManager get careerId {
+    final $_column = $_itemColumn<int>('career_id')!;
+
+    final manager = $$PlayerCareersTableTableManager($_db, $_db.playerCareers)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_careerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$WeeklyPlansTableFilterComposer
+    extends Composer<_$AppDatabase, $WeeklyPlansTable> {
+  $$WeeklyPlansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get activity => $composableBuilder(
+      column: $table.activity, builder: (column) => ColumnFilters(column));
+
+  $$PlayerIdolsTableFilterComposer get idolId {
+    final $$PlayerIdolsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableFilterComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerCareersTableFilterComposer get careerId {
+    final $$PlayerCareersTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableFilterComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$WeeklyPlansTableOrderingComposer
+    extends Composer<_$AppDatabase, $WeeklyPlansTable> {
+  $$WeeklyPlansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get activity => $composableBuilder(
+      column: $table.activity, builder: (column) => ColumnOrderings(column));
+
+  $$PlayerIdolsTableOrderingComposer get idolId {
+    final $$PlayerIdolsTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerCareersTableOrderingComposer get careerId {
+    final $$PlayerCareersTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$WeeklyPlansTableAnnotationComposer
+    extends Composer<_$AppDatabase, $WeeklyPlansTable> {
+  $$WeeklyPlansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get activity =>
+      $composableBuilder(column: $table.activity, builder: (column) => column);
+
+  $$PlayerIdolsTableAnnotationComposer get idolId {
+    final $$PlayerIdolsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerCareersTableAnnotationComposer get careerId {
+    final $$PlayerCareersTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$WeeklyPlansTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $WeeklyPlansTable,
+    WeeklyPlan,
+    $$WeeklyPlansTableFilterComposer,
+    $$WeeklyPlansTableOrderingComposer,
+    $$WeeklyPlansTableAnnotationComposer,
+    $$WeeklyPlansTableCreateCompanionBuilder,
+    $$WeeklyPlansTableUpdateCompanionBuilder,
+    (WeeklyPlan, $$WeeklyPlansTableReferences),
+    WeeklyPlan,
+    PrefetchHooks Function({bool idolId, bool careerId})> {
+  $$WeeklyPlansTableTableManager(_$AppDatabase db, $WeeklyPlansTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$WeeklyPlansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$WeeklyPlansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$WeeklyPlansTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> idolId = const Value.absent(),
+            Value<int> careerId = const Value.absent(),
+            Value<String> activity = const Value.absent(),
+          }) =>
+              WeeklyPlansCompanion(
+            idolId: idolId,
+            careerId: careerId,
+            activity: activity,
+          ),
+          createCompanionCallback: ({
+            Value<int> idolId = const Value.absent(),
+            required int careerId,
+            required String activity,
+          }) =>
+              WeeklyPlansCompanion.insert(
+            idolId: idolId,
+            careerId: careerId,
+            activity: activity,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$WeeklyPlansTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: ({idolId = false, careerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (idolId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.idolId,
+                    referencedTable:
+                        $$WeeklyPlansTableReferences._idolIdTable(db),
+                    referencedColumn:
+                        $$WeeklyPlansTableReferences._idolIdTable(db).id,
+                  ) as T;
+                }
+                if (careerId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.careerId,
+                    referencedTable:
+                        $$WeeklyPlansTableReferences._careerIdTable(db),
+                    referencedColumn:
+                        $$WeeklyPlansTableReferences._careerIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$WeeklyPlansTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $WeeklyPlansTable,
+    WeeklyPlan,
+    $$WeeklyPlansTableFilterComposer,
+    $$WeeklyPlansTableOrderingComposer,
+    $$WeeklyPlansTableAnnotationComposer,
+    $$WeeklyPlansTableCreateCompanionBuilder,
+    $$WeeklyPlansTableUpdateCompanionBuilder,
+    (WeeklyPlan, $$WeeklyPlansTableReferences),
+    WeeklyPlan,
+    PrefetchHooks Function({bool idolId, bool careerId})>;
+typedef $$AgencyStatesTableCreateCompanionBuilder = AgencyStatesCompanion
+    Function({
+  Value<int> careerId,
+  Value<int> studioPoints,
+});
+typedef $$AgencyStatesTableUpdateCompanionBuilder = AgencyStatesCompanion
+    Function({
+  Value<int> careerId,
+  Value<int> studioPoints,
+});
+
+final class $$AgencyStatesTableReferences
+    extends BaseReferences<_$AppDatabase, $AgencyStatesTable, AgencyState> {
+  $$AgencyStatesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $PlayerCareersTable _careerIdTable(_$AppDatabase db) =>
+      db.playerCareers
+          .createAlias('agency_states__career_id__player_careers__id');
+
+  $$PlayerCareersTableProcessedTableManager get careerId {
+    final $_column = $_itemColumn<int>('career_id')!;
+
+    final manager = $$PlayerCareersTableTableManager($_db, $_db.playerCareers)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_careerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$AgencyStatesTableFilterComposer
+    extends Composer<_$AppDatabase, $AgencyStatesTable> {
+  $$AgencyStatesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get studioPoints => $composableBuilder(
+      column: $table.studioPoints, builder: (column) => ColumnFilters(column));
+
+  $$PlayerCareersTableFilterComposer get careerId {
+    final $$PlayerCareersTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableFilterComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$AgencyStatesTableOrderingComposer
+    extends Composer<_$AppDatabase, $AgencyStatesTable> {
+  $$AgencyStatesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get studioPoints => $composableBuilder(
+      column: $table.studioPoints,
+      builder: (column) => ColumnOrderings(column));
+
+  $$PlayerCareersTableOrderingComposer get careerId {
+    final $$PlayerCareersTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$AgencyStatesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AgencyStatesTable> {
+  $$AgencyStatesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get studioPoints => $composableBuilder(
+      column: $table.studioPoints, builder: (column) => column);
+
+  $$PlayerCareersTableAnnotationComposer get careerId {
+    final $$PlayerCareersTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$AgencyStatesTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $AgencyStatesTable,
+    AgencyState,
+    $$AgencyStatesTableFilterComposer,
+    $$AgencyStatesTableOrderingComposer,
+    $$AgencyStatesTableAnnotationComposer,
+    $$AgencyStatesTableCreateCompanionBuilder,
+    $$AgencyStatesTableUpdateCompanionBuilder,
+    (AgencyState, $$AgencyStatesTableReferences),
+    AgencyState,
+    PrefetchHooks Function({bool careerId})> {
+  $$AgencyStatesTableTableManager(_$AppDatabase db, $AgencyStatesTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AgencyStatesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AgencyStatesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AgencyStatesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> careerId = const Value.absent(),
+            Value<int> studioPoints = const Value.absent(),
+          }) =>
+              AgencyStatesCompanion(
+            careerId: careerId,
+            studioPoints: studioPoints,
+          ),
+          createCompanionCallback: ({
+            Value<int> careerId = const Value.absent(),
+            Value<int> studioPoints = const Value.absent(),
+          }) =>
+              AgencyStatesCompanion.insert(
+            careerId: careerId,
+            studioPoints: studioPoints,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$AgencyStatesTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: ({careerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (careerId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.careerId,
+                    referencedTable:
+                        $$AgencyStatesTableReferences._careerIdTable(db),
+                    referencedColumn:
+                        $$AgencyStatesTableReferences._careerIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$AgencyStatesTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $AgencyStatesTable,
+    AgencyState,
+    $$AgencyStatesTableFilterComposer,
+    $$AgencyStatesTableOrderingComposer,
+    $$AgencyStatesTableAnnotationComposer,
+    $$AgencyStatesTableCreateCompanionBuilder,
+    $$AgencyStatesTableUpdateCompanionBuilder,
+    (AgencyState, $$AgencyStatesTableReferences),
+    AgencyState,
+    PrefetchHooks Function({bool careerId})>;
+typedef $$RivalGroupsTableCreateCompanionBuilder = RivalGroupsCompanion
+    Function({
+  Value<int> id,
+  required int careerId,
+  required String rivalKey,
+  Value<int> heat,
+  Value<int> lastReleaseWeek,
+});
+typedef $$RivalGroupsTableUpdateCompanionBuilder = RivalGroupsCompanion
+    Function({
+  Value<int> id,
+  Value<int> careerId,
+  Value<String> rivalKey,
+  Value<int> heat,
+  Value<int> lastReleaseWeek,
+});
+
+final class $$RivalGroupsTableReferences
+    extends BaseReferences<_$AppDatabase, $RivalGroupsTable, RivalGroup> {
+  $$RivalGroupsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $PlayerCareersTable _careerIdTable(_$AppDatabase db) =>
+      db.playerCareers
+          .createAlias('rival_groups__career_id__player_careers__id');
+
+  $$PlayerCareersTableProcessedTableManager get careerId {
+    final $_column = $_itemColumn<int>('career_id')!;
+
+    final manager = $$PlayerCareersTableTableManager($_db, $_db.playerCareers)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_careerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$RivalGroupsTableFilterComposer
+    extends Composer<_$AppDatabase, $RivalGroupsTable> {
+  $$RivalGroupsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get rivalKey => $composableBuilder(
+      column: $table.rivalKey, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get heat => $composableBuilder(
+      column: $table.heat, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get lastReleaseWeek => $composableBuilder(
+      column: $table.lastReleaseWeek,
+      builder: (column) => ColumnFilters(column));
+
+  $$PlayerCareersTableFilterComposer get careerId {
+    final $$PlayerCareersTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableFilterComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$RivalGroupsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RivalGroupsTable> {
+  $$RivalGroupsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get rivalKey => $composableBuilder(
+      column: $table.rivalKey, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get heat => $composableBuilder(
+      column: $table.heat, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get lastReleaseWeek => $composableBuilder(
+      column: $table.lastReleaseWeek,
+      builder: (column) => ColumnOrderings(column));
+
+  $$PlayerCareersTableOrderingComposer get careerId {
+    final $$PlayerCareersTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$RivalGroupsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RivalGroupsTable> {
+  $$RivalGroupsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get rivalKey =>
+      $composableBuilder(column: $table.rivalKey, builder: (column) => column);
+
+  GeneratedColumn<int> get heat =>
+      $composableBuilder(column: $table.heat, builder: (column) => column);
+
+  GeneratedColumn<int> get lastReleaseWeek => $composableBuilder(
+      column: $table.lastReleaseWeek, builder: (column) => column);
+
+  $$PlayerCareersTableAnnotationComposer get careerId {
+    final $$PlayerCareersTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$RivalGroupsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $RivalGroupsTable,
+    RivalGroup,
+    $$RivalGroupsTableFilterComposer,
+    $$RivalGroupsTableOrderingComposer,
+    $$RivalGroupsTableAnnotationComposer,
+    $$RivalGroupsTableCreateCompanionBuilder,
+    $$RivalGroupsTableUpdateCompanionBuilder,
+    (RivalGroup, $$RivalGroupsTableReferences),
+    RivalGroup,
+    PrefetchHooks Function({bool careerId})> {
+  $$RivalGroupsTableTableManager(_$AppDatabase db, $RivalGroupsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RivalGroupsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RivalGroupsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RivalGroupsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> careerId = const Value.absent(),
+            Value<String> rivalKey = const Value.absent(),
+            Value<int> heat = const Value.absent(),
+            Value<int> lastReleaseWeek = const Value.absent(),
+          }) =>
+              RivalGroupsCompanion(
+            id: id,
+            careerId: careerId,
+            rivalKey: rivalKey,
+            heat: heat,
+            lastReleaseWeek: lastReleaseWeek,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int careerId,
+            required String rivalKey,
+            Value<int> heat = const Value.absent(),
+            Value<int> lastReleaseWeek = const Value.absent(),
+          }) =>
+              RivalGroupsCompanion.insert(
+            id: id,
+            careerId: careerId,
+            rivalKey: rivalKey,
+            heat: heat,
+            lastReleaseWeek: lastReleaseWeek,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$RivalGroupsTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: ({careerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (careerId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.careerId,
+                    referencedTable:
+                        $$RivalGroupsTableReferences._careerIdTable(db),
+                    referencedColumn:
+                        $$RivalGroupsTableReferences._careerIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$RivalGroupsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $RivalGroupsTable,
+    RivalGroup,
+    $$RivalGroupsTableFilterComposer,
+    $$RivalGroupsTableOrderingComposer,
+    $$RivalGroupsTableAnnotationComposer,
+    $$RivalGroupsTableCreateCompanionBuilder,
+    $$RivalGroupsTableUpdateCompanionBuilder,
+    (RivalGroup, $$RivalGroupsTableReferences),
+    RivalGroup,
+    PrefetchHooks Function({bool careerId})>;
+typedef $$RivalSongsTableCreateCompanionBuilder = RivalSongsCompanion Function({
+  Value<int> id,
+  required int careerId,
+  required String rivalKey,
+  required String title,
+  required int quality,
+  required int releaseWeek,
+  Value<int?> position,
+});
+typedef $$RivalSongsTableUpdateCompanionBuilder = RivalSongsCompanion Function({
+  Value<int> id,
+  Value<int> careerId,
+  Value<String> rivalKey,
+  Value<String> title,
+  Value<int> quality,
+  Value<int> releaseWeek,
+  Value<int?> position,
+});
+
+final class $$RivalSongsTableReferences
+    extends BaseReferences<_$AppDatabase, $RivalSongsTable, RivalSong> {
+  $$RivalSongsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $PlayerCareersTable _careerIdTable(_$AppDatabase db) =>
+      db.playerCareers
+          .createAlias('rival_songs__career_id__player_careers__id');
+
+  $$PlayerCareersTableProcessedTableManager get careerId {
+    final $_column = $_itemColumn<int>('career_id')!;
+
+    final manager = $$PlayerCareersTableTableManager($_db, $_db.playerCareers)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_careerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$RivalSongsTableFilterComposer
+    extends Composer<_$AppDatabase, $RivalSongsTable> {
+  $$RivalSongsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get rivalKey => $composableBuilder(
+      column: $table.rivalKey, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get quality => $composableBuilder(
+      column: $table.quality, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get releaseWeek => $composableBuilder(
+      column: $table.releaseWeek, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get position => $composableBuilder(
+      column: $table.position, builder: (column) => ColumnFilters(column));
+
+  $$PlayerCareersTableFilterComposer get careerId {
+    final $$PlayerCareersTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableFilterComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$RivalSongsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RivalSongsTable> {
+  $$RivalSongsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get rivalKey => $composableBuilder(
+      column: $table.rivalKey, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get quality => $composableBuilder(
+      column: $table.quality, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get releaseWeek => $composableBuilder(
+      column: $table.releaseWeek, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get position => $composableBuilder(
+      column: $table.position, builder: (column) => ColumnOrderings(column));
+
+  $$PlayerCareersTableOrderingComposer get careerId {
+    final $$PlayerCareersTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$RivalSongsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RivalSongsTable> {
+  $$RivalSongsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get rivalKey =>
+      $composableBuilder(column: $table.rivalKey, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<int> get quality =>
+      $composableBuilder(column: $table.quality, builder: (column) => column);
+
+  GeneratedColumn<int> get releaseWeek => $composableBuilder(
+      column: $table.releaseWeek, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  $$PlayerCareersTableAnnotationComposer get careerId {
+    final $$PlayerCareersTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$RivalSongsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $RivalSongsTable,
+    RivalSong,
+    $$RivalSongsTableFilterComposer,
+    $$RivalSongsTableOrderingComposer,
+    $$RivalSongsTableAnnotationComposer,
+    $$RivalSongsTableCreateCompanionBuilder,
+    $$RivalSongsTableUpdateCompanionBuilder,
+    (RivalSong, $$RivalSongsTableReferences),
+    RivalSong,
+    PrefetchHooks Function({bool careerId})> {
+  $$RivalSongsTableTableManager(_$AppDatabase db, $RivalSongsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RivalSongsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RivalSongsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RivalSongsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> careerId = const Value.absent(),
+            Value<String> rivalKey = const Value.absent(),
+            Value<String> title = const Value.absent(),
+            Value<int> quality = const Value.absent(),
+            Value<int> releaseWeek = const Value.absent(),
+            Value<int?> position = const Value.absent(),
+          }) =>
+              RivalSongsCompanion(
+            id: id,
+            careerId: careerId,
+            rivalKey: rivalKey,
+            title: title,
+            quality: quality,
+            releaseWeek: releaseWeek,
+            position: position,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int careerId,
+            required String rivalKey,
+            required String title,
+            required int quality,
+            required int releaseWeek,
+            Value<int?> position = const Value.absent(),
+          }) =>
+              RivalSongsCompanion.insert(
+            id: id,
+            careerId: careerId,
+            rivalKey: rivalKey,
+            title: title,
+            quality: quality,
+            releaseWeek: releaseWeek,
+            position: position,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$RivalSongsTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: ({careerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (careerId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.careerId,
+                    referencedTable:
+                        $$RivalSongsTableReferences._careerIdTable(db),
+                    referencedColumn:
+                        $$RivalSongsTableReferences._careerIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$RivalSongsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $RivalSongsTable,
+    RivalSong,
+    $$RivalSongsTableFilterComposer,
+    $$RivalSongsTableOrderingComposer,
+    $$RivalSongsTableAnnotationComposer,
+    $$RivalSongsTableCreateCompanionBuilder,
+    $$RivalSongsTableUpdateCompanionBuilder,
+    (RivalSong, $$RivalSongsTableReferences),
+    RivalSong,
+    PrefetchHooks Function({bool careerId})>;
+typedef $$StoryArcsTableCreateCompanionBuilder = StoryArcsCompanion Function({
+  Value<int> id,
+  required int careerId,
+  required String storyKey,
+  required int idolId,
+  Value<int?> partnerId,
+  required String node,
+  required int nextWeek,
+  Value<String> status,
+});
+typedef $$StoryArcsTableUpdateCompanionBuilder = StoryArcsCompanion Function({
+  Value<int> id,
+  Value<int> careerId,
+  Value<String> storyKey,
+  Value<int> idolId,
+  Value<int?> partnerId,
+  Value<String> node,
+  Value<int> nextWeek,
+  Value<String> status,
+});
+
+final class $$StoryArcsTableReferences
+    extends BaseReferences<_$AppDatabase, $StoryArcsTable, StoryArc> {
+  $$StoryArcsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $PlayerCareersTable _careerIdTable(_$AppDatabase db) =>
+      db.playerCareers.createAlias('story_arcs__career_id__player_careers__id');
+
+  $$PlayerCareersTableProcessedTableManager get careerId {
+    final $_column = $_itemColumn<int>('career_id')!;
+
+    final manager = $$PlayerCareersTableTableManager($_db, $_db.playerCareers)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_careerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+
+  static $PlayerIdolsTable _idolIdTable(_$AppDatabase db) =>
+      db.playerIdols.createAlias('story_arcs__idol_id__player_idols__id');
+
+  $$PlayerIdolsTableProcessedTableManager get idolId {
+    final $_column = $_itemColumn<int>('idol_id')!;
+
+    final manager = $$PlayerIdolsTableTableManager($_db, $_db.playerIdols)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_idolIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+
+  static $PlayerIdolsTable _partnerIdTable(_$AppDatabase db) =>
+      db.playerIdols.createAlias('story_arcs__partner_id__player_idols__id');
+
+  $$PlayerIdolsTableProcessedTableManager? get partnerId {
+    final $_column = $_itemColumn<int>('partner_id');
+    if ($_column == null) return null;
+    final manager = $$PlayerIdolsTableTableManager($_db, $_db.playerIdols)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_partnerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$StoryArcsTableFilterComposer
+    extends Composer<_$AppDatabase, $StoryArcsTable> {
+  $$StoryArcsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get storyKey => $composableBuilder(
+      column: $table.storyKey, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get node => $composableBuilder(
+      column: $table.node, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get nextWeek => $composableBuilder(
+      column: $table.nextWeek, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status => $composableBuilder(
+      column: $table.status, builder: (column) => ColumnFilters(column));
+
+  $$PlayerCareersTableFilterComposer get careerId {
+    final $$PlayerCareersTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableFilterComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerIdolsTableFilterComposer get idolId {
+    final $$PlayerIdolsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableFilterComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerIdolsTableFilterComposer get partnerId {
+    final $$PlayerIdolsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.partnerId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableFilterComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$StoryArcsTableOrderingComposer
+    extends Composer<_$AppDatabase, $StoryArcsTable> {
+  $$StoryArcsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get storyKey => $composableBuilder(
+      column: $table.storyKey, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get node => $composableBuilder(
+      column: $table.node, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get nextWeek => $composableBuilder(
+      column: $table.nextWeek, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status => $composableBuilder(
+      column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  $$PlayerCareersTableOrderingComposer get careerId {
+    final $$PlayerCareersTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerIdolsTableOrderingComposer get idolId {
+    final $$PlayerIdolsTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerIdolsTableOrderingComposer get partnerId {
+    final $$PlayerIdolsTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.partnerId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$StoryArcsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $StoryArcsTable> {
+  $$StoryArcsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get storyKey =>
+      $composableBuilder(column: $table.storyKey, builder: (column) => column);
+
+  GeneratedColumn<String> get node =>
+      $composableBuilder(column: $table.node, builder: (column) => column);
+
+  GeneratedColumn<int> get nextWeek =>
+      $composableBuilder(column: $table.nextWeek, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  $$PlayerCareersTableAnnotationComposer get careerId {
+    final $$PlayerCareersTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.careerId,
+        referencedTable: $db.playerCareers,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerCareersTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerCareers,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerIdolsTableAnnotationComposer get idolId {
+    final $$PlayerIdolsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+
+  $$PlayerIdolsTableAnnotationComposer get partnerId {
+    final $$PlayerIdolsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.partnerId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$StoryArcsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $StoryArcsTable,
+    StoryArc,
+    $$StoryArcsTableFilterComposer,
+    $$StoryArcsTableOrderingComposer,
+    $$StoryArcsTableAnnotationComposer,
+    $$StoryArcsTableCreateCompanionBuilder,
+    $$StoryArcsTableUpdateCompanionBuilder,
+    (StoryArc, $$StoryArcsTableReferences),
+    StoryArc,
+    PrefetchHooks Function({bool careerId, bool idolId, bool partnerId})> {
+  $$StoryArcsTableTableManager(_$AppDatabase db, $StoryArcsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$StoryArcsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$StoryArcsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$StoryArcsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> careerId = const Value.absent(),
+            Value<String> storyKey = const Value.absent(),
+            Value<int> idolId = const Value.absent(),
+            Value<int?> partnerId = const Value.absent(),
+            Value<String> node = const Value.absent(),
+            Value<int> nextWeek = const Value.absent(),
+            Value<String> status = const Value.absent(),
+          }) =>
+              StoryArcsCompanion(
+            id: id,
+            careerId: careerId,
+            storyKey: storyKey,
+            idolId: idolId,
+            partnerId: partnerId,
+            node: node,
+            nextWeek: nextWeek,
+            status: status,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int careerId,
+            required String storyKey,
+            required int idolId,
+            Value<int?> partnerId = const Value.absent(),
+            required String node,
+            required int nextWeek,
+            Value<String> status = const Value.absent(),
+          }) =>
+              StoryArcsCompanion.insert(
+            id: id,
+            careerId: careerId,
+            storyKey: storyKey,
+            idolId: idolId,
+            partnerId: partnerId,
+            node: node,
+            nextWeek: nextWeek,
+            status: status,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$StoryArcsTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: (
+              {careerId = false, idolId = false, partnerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (careerId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.careerId,
+                    referencedTable:
+                        $$StoryArcsTableReferences._careerIdTable(db),
+                    referencedColumn:
+                        $$StoryArcsTableReferences._careerIdTable(db).id,
+                  ) as T;
+                }
+                if (idolId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.idolId,
+                    referencedTable:
+                        $$StoryArcsTableReferences._idolIdTable(db),
+                    referencedColumn:
+                        $$StoryArcsTableReferences._idolIdTable(db).id,
+                  ) as T;
+                }
+                if (partnerId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.partnerId,
+                    referencedTable:
+                        $$StoryArcsTableReferences._partnerIdTable(db),
+                    referencedColumn:
+                        $$StoryArcsTableReferences._partnerIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$StoryArcsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $StoryArcsTable,
+    StoryArc,
+    $$StoryArcsTableFilterComposer,
+    $$StoryArcsTableOrderingComposer,
+    $$StoryArcsTableAnnotationComposer,
+    $$StoryArcsTableCreateCompanionBuilder,
+    $$StoryArcsTableUpdateCompanionBuilder,
+    (StoryArc, $$StoryArcsTableReferences),
+    StoryArc,
+    PrefetchHooks Function({bool careerId, bool idolId, bool partnerId})>;
+typedef $$IdolPerksTableCreateCompanionBuilder = IdolPerksCompanion Function({
+  required int idolId,
+  required String perkKey,
+  Value<int> rowid,
+});
+typedef $$IdolPerksTableUpdateCompanionBuilder = IdolPerksCompanion Function({
+  Value<int> idolId,
+  Value<String> perkKey,
+  Value<int> rowid,
+});
+
+final class $$IdolPerksTableReferences
+    extends BaseReferences<_$AppDatabase, $IdolPerksTable, IdolPerk> {
+  $$IdolPerksTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $PlayerIdolsTable _idolIdTable(_$AppDatabase db) =>
+      db.playerIdols.createAlias('idol_perks__idol_id__player_idols__id');
+
+  $$PlayerIdolsTableProcessedTableManager get idolId {
+    final $_column = $_itemColumn<int>('idol_id')!;
+
+    final manager = $$PlayerIdolsTableTableManager($_db, $_db.playerIdols)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_idolIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$IdolPerksTableFilterComposer
+    extends Composer<_$AppDatabase, $IdolPerksTable> {
+  $$IdolPerksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get perkKey => $composableBuilder(
+      column: $table.perkKey, builder: (column) => ColumnFilters(column));
+
+  $$PlayerIdolsTableFilterComposer get idolId {
+    final $$PlayerIdolsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableFilterComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$IdolPerksTableOrderingComposer
+    extends Composer<_$AppDatabase, $IdolPerksTable> {
+  $$IdolPerksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get perkKey => $composableBuilder(
+      column: $table.perkKey, builder: (column) => ColumnOrderings(column));
+
+  $$PlayerIdolsTableOrderingComposer get idolId {
+    final $$PlayerIdolsTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableOrderingComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$IdolPerksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $IdolPerksTable> {
+  $$IdolPerksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get perkKey =>
+      $composableBuilder(column: $table.perkKey, builder: (column) => column);
+
+  $$PlayerIdolsTableAnnotationComposer get idolId {
+    final $$PlayerIdolsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.idolId,
+        referencedTable: $db.playerIdols,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$PlayerIdolsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.playerIdols,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$IdolPerksTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $IdolPerksTable,
+    IdolPerk,
+    $$IdolPerksTableFilterComposer,
+    $$IdolPerksTableOrderingComposer,
+    $$IdolPerksTableAnnotationComposer,
+    $$IdolPerksTableCreateCompanionBuilder,
+    $$IdolPerksTableUpdateCompanionBuilder,
+    (IdolPerk, $$IdolPerksTableReferences),
+    IdolPerk,
+    PrefetchHooks Function({bool idolId})> {
+  $$IdolPerksTableTableManager(_$AppDatabase db, $IdolPerksTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$IdolPerksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$IdolPerksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$IdolPerksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> idolId = const Value.absent(),
+            Value<String> perkKey = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              IdolPerksCompanion(
+            idolId: idolId,
+            perkKey: perkKey,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required int idolId,
+            required String perkKey,
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              IdolPerksCompanion.insert(
+            idolId: idolId,
+            perkKey: perkKey,
+            rowid: rowid,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$IdolPerksTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: ({idolId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (idolId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.idolId,
+                    referencedTable:
+                        $$IdolPerksTableReferences._idolIdTable(db),
+                    referencedColumn:
+                        $$IdolPerksTableReferences._idolIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$IdolPerksTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $IdolPerksTable,
+    IdolPerk,
+    $$IdolPerksTableFilterComposer,
+    $$IdolPerksTableOrderingComposer,
+    $$IdolPerksTableAnnotationComposer,
+    $$IdolPerksTableCreateCompanionBuilder,
+    $$IdolPerksTableUpdateCompanionBuilder,
+    (IdolPerk, $$IdolPerksTableReferences),
+    IdolPerk,
+    PrefetchHooks Function({bool idolId})>;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -22297,4 +26525,16 @@ class $AppDatabaseManager {
       $$RivalMilestonesTableTableManager(_db, _db.rivalMilestones);
   $$MonthlyStatsTableTableManager get monthlyStats =>
       $$MonthlyStatsTableTableManager(_db, _db.monthlyStats);
+  $$WeeklyPlansTableTableManager get weeklyPlans =>
+      $$WeeklyPlansTableTableManager(_db, _db.weeklyPlans);
+  $$AgencyStatesTableTableManager get agencyStates =>
+      $$AgencyStatesTableTableManager(_db, _db.agencyStates);
+  $$RivalGroupsTableTableManager get rivalGroups =>
+      $$RivalGroupsTableTableManager(_db, _db.rivalGroups);
+  $$RivalSongsTableTableManager get rivalSongs =>
+      $$RivalSongsTableTableManager(_db, _db.rivalSongs);
+  $$StoryArcsTableTableManager get storyArcs =>
+      $$StoryArcsTableTableManager(_db, _db.storyArcs);
+  $$IdolPerksTableTableManager get idolPerks =>
+      $$IdolPerksTableTableManager(_db, _db.idolPerks);
 }

@@ -12,7 +12,8 @@ class GroupManager {
 
   Future<Group?> getActiveGroup(int careerId) {
     return (db.select(db.groups)
-          ..where((t) => t.careerId.equals(careerId) & t.status.equals('active'))
+          ..where(
+              (t) => t.careerId.equals(careerId) & t.status.equals('active'))
           ..limit(1))
         .getSingleOrNull();
   }
@@ -118,8 +119,8 @@ class GroupManager {
   Future<List<({PlayerIdol idol, GeneratedCharacter char, String position})>>
       membersFull(int groupId) async {
     final rows = await (db.select(db.groupMembers).join([
-      innerJoin(db.playerIdols,
-          db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
+      innerJoin(
+          db.playerIdols, db.playerIdols.id.equalsExp(db.groupMembers.idolId)),
       innerJoin(db.generatedCharacters,
           db.generatedCharacters.id.equalsExp(db.playerIdols.characterId)),
     ])
@@ -179,8 +180,7 @@ class GroupManager {
         final b = stones.last;
         final slope =
             (b.popularityValue - a.popularityValue) / (b.month - a.month);
-        final pop =
-            b.popularityValue + ((absMonth - b.month) * slope).round();
+        final pop = b.popularityValue + ((absMonth - b.month) * slope).round();
         return (name: rival.rivalName, popularity: pop);
       }
       return (name: rival.rivalName, popularity: stones.last.popularityValue);
@@ -381,8 +381,7 @@ class GroupManager {
     if (g == null) return false;
 
     final memberRows = await (db.select(db.groupMembers)
-          ..where(
-              (t) => t.groupId.equals(g.id) & t.leaveMonth.isNull()))
+          ..where((t) => t.groupId.equals(g.id) & t.leaveMonth.isNull()))
         .get();
 
     bool shouldDisband = false;
@@ -393,8 +392,7 @@ class GroupManager {
       if (idol == null) continue;
       final newLoyalty = (idol.loyalty - 20).clamp(0, 100);
       final newMood = (idol.mood - 15).clamp(0, 100);
-      await (db.update(db.playerIdols)
-            ..where((t) => t.id.equals(idol.id)))
+      await (db.update(db.playerIdols)..where((t) => t.id.equals(idol.id)))
           .write(PlayerIdolsCompanion(
         loyalty: Value(newLoyalty),
         mood: Value(newMood),
@@ -407,7 +405,8 @@ class GroupManager {
         groupId: g.id,
         careerId: careerId,
         month: month,
-        reason: 'Maaşlar ödenemedi. İdoller morallerini kaybederek grubu terk etti.',
+        reason:
+            'Maaşlar ödenemedi. İdoller morallerini kaybederek grubu terk etti.',
       );
       return true;
     }
@@ -470,8 +469,7 @@ class GroupManager {
         groupId: g.id,
         careerId: careerId,
         month: month,
-        reason:
-            'Çok fazla üye ayrıldı; grup ayakta kalamadı ve dağıldı.',
+        reason: 'Çok fazla üye ayrıldı; grup ayakta kalamadı ve dağıldı.',
       );
       return (departed: departed, disbanded: true);
     }
@@ -492,8 +490,7 @@ class GroupManager {
       GroupsCompanion(
         socialFollowers:
             Value((g.socialFollowers - followerLoss).clamp(0, 1 << 31)),
-        totalPopularity:
-            Value((g.totalPopularity - popLoss).clamp(0, 1 << 31)),
+        totalPopularity: Value((g.totalPopularity - popLoss).clamp(0, 1 << 31)),
         fandomLoyalty: Value((g.fandomLoyalty - 10).clamp(0, 100)),
         scandalHeat: Value((g.scandalHeat + 8).clamp(0, 100)),
       ),
@@ -510,38 +507,6 @@ class GroupManager {
           impactValue: Value(-followerLoss),
           resolved: const Value(true),
         ));
-    await _insertDepartureBuzz(careerId, g.fandomName ?? 'Hayranlar', name);
-  }
-
-  /// Ayrılık sonrası sosyal medya tepkileri (akışa düşer, FLAŞ HABER
-  /// popup'ındaki "Yorumları Gör" butonu buraya götürür).
-  Future<void> _insertDepartureBuzz(
-      int careerId, String fandom, String name) async {
-    final career = await (db.select(db.playerCareers)
-          ..where((t) => t.id.equals(careerId)))
-        .getSingleOrNull();
-    if (career == null) return;
-    final absWeek = (career.currentYear - 1) * 48 +
-        (career.currentMonth - 1) * 4 +
-        career.currentWeek;
-    final posts = <(String, String, String, String)>[
-      // (tip, isim, emoji, içerik)
-      ('fan', fandom, '😭', '$name gerçekten ayrıldı mı?? Ağlıyorum, bu grup onsuz düşünülemez 💔'),
-      ('fan', fandom, '😡', 'Yönetim bu işi nasıl bu noktaya getirdi? $name\'i kaybettik, birinin hesap vermesi lazım!'),
-      ('hater', 'PopKulis', '🍵', 'Bombayı patlatalım: $name grubu terk etti. Perde arkası karışıkmış diyorlar… 👀'),
-      ('fan', fandom, '🕯️', '$name\'siz ilk gün. Ne dinlesem onun sesi geliyor kulağıma…'),
-    ]..shuffle();
-    for (final p in posts.take(3)) {
-      await db.into(db.socialPosts).insert(SocialPostsCompanion.insert(
-            careerId: careerId,
-            absWeek: absWeek,
-            postType: p.$1,
-            displayName: p.$2,
-            handle: '@${p.$2.toLowerCase().replaceAll(' ', '_')}',
-            content: p.$4,
-            avatarEmoji: p.$3,
-          ));
-    }
   }
 
   static String _fmtK(int n) {
@@ -586,7 +551,8 @@ class GroupManager {
           eventType: 'member_removed',
           category: const Value('intra_group'),
           title: '$name Gruptan Çıkarıldı',
-          description: Value(reason ?? '$name menajer kararıyla gruptan ayrıldı.'),
+          description:
+              Value(reason ?? '$name menajer kararıyla gruptan ayrıldı.'),
           monthOccurred: month,
           impactValue: const Value(-30),
           resolved: const Value(true),
@@ -595,8 +561,7 @@ class GroupManager {
     await applyDepartureFallout(careerId, name, fame, month);
 
     final remaining = await (db.select(db.groupMembers)
-          ..where(
-              (t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
+          ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
         .get();
     if (remaining.length < 3) {
       await disbandGroup(
@@ -611,8 +576,7 @@ class GroupManager {
   }
 
   /// Grup kurulduktan sonra şirketteki bir yedek idolü gruba katar.
-  Future<void> addMemberToGroup(
-      int groupId, int idolId, int month) async {
+  Future<void> addMemberToGroup(int groupId, int idolId, int month) async {
     // Zaten aktif üye mi? (çift kayıt önle)
     final existing = await (db.select(db.groupMembers)
           ..where((t) =>
@@ -665,16 +629,16 @@ class GroupManager {
     if (_awardRng.nextDouble() > 0.35) return null;
 
     final candidates = <String>[];
-    if (g.socialFollowers >= 50000) candidates.add('🚀 Ayın Yükselen Grubu');
-    if (g.scandalHeat >= 40) candidates.add('🌶️ Ayın Gündem Ödülü');
-    if (g.reputation >= 60) candidates.add('✨ Eleştirmenlerin Seçimi');
-    if (g.fandomLoyalty >= 60) candidates.add('💜 Yılın Fandomu Ödülü');
+    if (g.socialFollowers >= 50000) candidates.add('🚀 Ayın Çıkış Yapan Grubu');
+    if (g.scandalHeat >= 40) candidates.add('🌶️ Ayın En Çok Konuşulanı');
+    if (g.reputation >= 60) candidates.add('✨ Ayın Saygın Grubu');
+    if (g.fandomLoyalty >= 60) candidates.add('💜 En Sadık Fandom Ödülü');
     candidates.addAll([
-      '🎤 En İyi Canlı Performans',
-      '📀 Ayın Dijital Satış Ödülü',
-      '🎬 En İyi Müzik Videosu',
-      '📻 Radyoların Seçimi',
-      '🌟 Ayın Sahne Işığı Ödülü',
+      '🎤 Ayın Karaoke Şampiyonu',
+      '📸 En Çok Selfie Çeken Grup',
+      '🍕 Stüdyoda En Çok Pizza Yiyen Grup',
+      '😴 En Çok Uyuyakalan Idol Grubu',
+      '🎁 Ayın Sürpriz Ödülü',
     ]);
     final title = candidates[_awardRng.nextInt(candidates.length)];
 
@@ -759,7 +723,8 @@ class GroupManager {
         await (db.update(db.chemistryRelations)
               ..where((t) => t.id.equals(r.id)))
             .write(ChemistryRelationsCompanion(
-                chemistryScore: Value((r.chemistryScore - 5).clamp(-100, 100))));
+                chemistryScore:
+                    Value((r.chemistryScore - 5).clamp(-100, 100))));
       }
     }
     return true;
@@ -792,28 +757,25 @@ class GroupManager {
         .write(const GroupsCompanion(status: Value('disbanded')));
 
     final memberRows = await (db.select(db.groupMembers)
-          ..where(
-              (t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
+          ..where((t) => t.groupId.equals(groupId) & t.leaveMonth.isNull()))
         .get();
 
     for (final m in memberRows) {
-      await (db.update(db.groupMembers)
-            ..where((t) => t.id.equals(m.id)))
+      await (db.update(db.groupMembers)..where((t) => t.id.equals(m.id)))
           .write(GroupMembersCompanion(leaveMonth: Value(month)));
-      await (db.update(db.playerIdols)
-            ..where((t) => t.id.equals(m.idolId)))
+      await (db.update(db.playerIdols)..where((t) => t.id.equals(m.idolId)))
           .write(const PlayerIdolsCompanion(status: Value('released')));
     }
 
     await db.into(db.events).insert(EventsCompanion.insert(
-      careerId: careerId,
-      groupId: Value(groupId),
-      eventType: 'group_disbanded',
-      title: 'Grup Dağıldı!',
-      description: Value(reason),
-      monthOccurred: month,
-      impactValue: const Value(-100),
-    ));
+          careerId: careerId,
+          groupId: Value(groupId),
+          eventType: 'group_disbanded',
+          title: 'Grup Dağıldı!',
+          description: Value(reason),
+          monthOccurred: month,
+          impactValue: const Value(-100),
+        ));
 
     // Grup dağılması = kariyer biter. Önce arşivle, sonra kapat.
     await archiveCareer(careerId);
@@ -827,9 +789,6 @@ class GroupManager {
           ..where((t) => t.id.equals(careerId)))
         .getSingleOrNull();
     if (career == null) return;
-
-    // Kariyer bitişi genel başarımları (kusursuz kariyer, hanedan vb.)
-    await GlobalAchievementManager(db).checkOnCareerEnd(careerId);
 
     // Bu kariyere ait en güncel grup (aktif ya da dağılmış)
     final group = await (db.select(db.groups)
@@ -852,8 +811,7 @@ class GroupManager {
       }
     }
 
-    final monthsPlayed =
-        (career.currentYear - 1) * 12 + career.currentMonth;
+    final monthsPlayed = (career.currentYear - 1) * 12 + career.currentMonth;
     final pop = group?.totalPopularity ?? 0;
     final followers = group?.socialFollowers ?? 0;
     final rep = group?.reputation ?? 0;
@@ -868,26 +826,32 @@ class GroupManager {
     await (db.update(db.playerCareers)..where((t) => t.id.equals(careerId)))
         .write(PlayerCareersCompanion(finalScore: Value(score)));
 
-    await db.into(db.careerHistories).insertOnConflictUpdate(
-          CareerHistoriesCompanion.insert(
-            careerId: careerId,
-            careerNumber: career.careerNumber,
-            agencyName: Value(career.agencyName),
-            groupName: Value(group?.groupName),
-            finalPopularity: Value(pop),
-            monthsPlayed: Value(monthsPlayed),
-            peakChartPosition: Value(peak),
-            finalScore: Value(score),
-            awardsWon: Value(career.awardsWon),
-          ),
-        );
+    final history = CareerHistoriesCompanion.insert(
+      careerId: careerId,
+      careerNumber: career.careerNumber,
+      agencyName: Value(career.agencyName),
+      groupName: Value(group?.groupName),
+      finalPopularity: Value(pop),
+      monthsPlayed: Value(monthsPlayed),
+      peakChartPosition: Value(peak),
+      finalScore: Value(score),
+      awardsWon: Value(career.awardsWon),
+    );
+    // Çakışma hedefi careerId (benzersiz anahtar), birincil anahtar değil
+    await db.into(db.careerHistories).insert(history,
+        onConflict:
+            DoUpdate((_) => history, target: [db.careerHistories.careerId]));
+
+    // Kariyer bitişi genel başarımları (kusursuz kariyer, hanedan vb.).
+    // Geçmiş yazıldıktan SONRA: Hanedan bu kariyeri de saymalı.
+    await GlobalAchievementManager(db).checkOnCareerEnd(careerId);
   }
 
   /// Bir albümde zirvesi ≤10 olan en az bir şarkı varsa o albüm "hit" sayılır.
   Future<int> _hitAlbumCount(int groupId) async {
-    final albums =
-        await (db.select(db.albums)..where((t) => t.groupId.equals(groupId)))
-            .get();
+    final albums = await (db.select(db.albums)
+          ..where((t) => t.groupId.equals(groupId)))
+        .get();
     int count = 0;
     for (final a in albums) {
       final hit = await (db.select(db.songs)
@@ -909,7 +873,8 @@ class GroupManager {
     if (g == null) return (won: false, title: '');
 
     final rival = await rivalStatusAt((year - 1) * 12 + month);
-    final beatRival = rival.popularity > 0 && g.totalPopularity >= rival.popularity;
+    final beatRival =
+        rival.popularity > 0 && g.totalPopularity >= rival.popularity;
     final highRep = g.reputation >= 85;
 
     // ZORUNLU ŞARTLAR: en az 1M takipçi + en az 1 hit albüm (title track peak ≤ 10)
@@ -926,9 +891,9 @@ class GroupManager {
             category: const Value('pr'),
             title: '🏆 ${year - 1}. Yıl Ödülleri',
             description: Value(eligible
-                ? 'Yılın Grubu adaylığına kaldınız ama ödülü kaçırdınız. Gelecek yıl tekrar!'
-                : 'Yılın Grubu şartlarını karşılayamadınız (1M takipçi + 1 hit albüm gerekiyor).'),
-            monthOccurred: month,
+                ? 'Adaylar: ${g.groupName}, Manifesto, Neon Kuğu ve Gece Sefası. Ödülü Manifesto aldı. Gelecek yıl tekrar!'
+                : 'Ödülü Manifesto aldı. Aday olmak için 1M takipçi ve 1 hit albüm gerekiyor.'),
+            monthOccurred: (year - 1) * 12 + month,
             resolved: const Value(true),
           ));
       return (won: false, title: '');
@@ -963,7 +928,8 @@ class GroupManager {
         .getSingleOrNull();
     if (career != null) {
       await (db.update(db.playerCareers)..where((t) => t.id.equals(careerId)))
-          .write(PlayerCareersCompanion(awardsWon: Value(career.awardsWon + 1)));
+          .write(
+              PlayerCareersCompanion(awardsWon: Value(career.awardsWon + 1)));
     }
 
     await db.into(db.events).insert(EventsCompanion.insert(
